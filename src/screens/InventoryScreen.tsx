@@ -38,7 +38,7 @@ const styles = StyleSheet.create({
     padding: 6,
     backgroundColor: Theme.colors.surface,
     borderRadius: Theme.radius.sm,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: Theme.colors.border,
   },
   title: {
@@ -60,7 +60,7 @@ const styles = StyleSheet.create({
     padding: 6,
     backgroundColor: Theme.colors.surface,
     borderRadius: Theme.radius.sm,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: Theme.colors.border,
   },
   activeSelectionBtn: {
@@ -83,7 +83,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Theme.spacing.sm,
     marginHorizontal: Theme.spacing.md,
     marginBottom: Theme.spacing.xs,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: Theme.colors.border,
     justifyContent: 'space-between',
   },
@@ -118,7 +118,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Theme.spacing.md,
     paddingVertical: 2,
     marginHorizontal: Theme.spacing.md,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: Theme.colors.border,
   },
   filterRow: {
@@ -139,7 +139,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: Theme.radius.sm,
     marginRight: 8,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: Theme.colors.border,
     gap: 6,
   },
@@ -220,17 +220,17 @@ const styles = StyleSheet.create({
     borderRadius: Theme.radius.md,
     padding: Theme.spacing.md,
     alignItems: 'center',
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: Theme.colors.border,
   },
   folderCardGrid: {
-    flex: 1,
     backgroundColor: Theme.colors.surface,
     borderRadius: Theme.radius.md,
-    padding: Theme.spacing.sm,
+    padding: 0,
     alignItems: 'flex-start',
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: Theme.colors.border,
+    overflow: 'hidden',
   },
   selectedCard: {
     borderColor: Theme.colors.primary,
@@ -250,15 +250,43 @@ const styles = StyleSheet.create({
     borderRadius: Theme.radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
   folderIconGrid: {
-    width: 40,
-    height: 40,
+    width: '100%',
+    aspectRatio: 1,
     backgroundColor: Theme.colors.background,
-    borderRadius: Theme.radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: Theme.spacing.xs,
+    borderBottomWidth: 1.5,
+    borderBottomColor: Theme.colors.border,
+    overflow: 'hidden',
+  },
+  folderBadge: {
+    position: 'absolute',
+    top: 6,
+    left: 6,
+    backgroundColor: 'rgba(0, 0, 0, 0.72)',
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    zIndex: 5,
+  },
+  folderBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  folderEmptyIcon: {
+    width: '100%',
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Theme.colors.background,
   },
   folderName: {
     fontSize: Theme.typography.size.sm,
@@ -276,16 +304,15 @@ const styles = StyleSheet.create({
     borderRadius: Theme.radius.md,
     padding: Theme.spacing.md,
     alignItems: 'center',
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: Theme.colors.border,
   },
   itemCardGrid: {
-    flex: 1,
     backgroundColor: Theme.colors.surface,
     borderRadius: Theme.radius.md,
     padding: 0,
     alignItems: 'flex-start',
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: Theme.colors.border,
     overflow: 'hidden',
   },
@@ -307,8 +334,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
-    borderBottomWidth: 1,
-    borderBottomColor: '#f1f5f9',
+    borderBottomWidth: 1.5,
+    borderBottomColor: Theme.colors.border,
   },
   itemThumb: {
     width: '100%',
@@ -320,7 +347,10 @@ const styles = StyleSheet.create({
   },
   infoGrid: {
     width: '100%',
-    padding: Theme.spacing.sm,
+    height: 54,
+    paddingHorizontal: Theme.spacing.sm,
+    paddingVertical: 6,
+    justifyContent: 'center',
   },
   itemMeta: {
     flexDirection: 'row',
@@ -533,10 +563,12 @@ const styles = StyleSheet.create({
   },
 });
 
-const FolderCard = React.memo(({ item, onNavigate, onShowOptions, selectionMode, isSelected, onSelect, viewMode, role }: any) => (
+const FolderCard = React.memo(({ item, onNavigate, onShowOptions, selectionMode, isSelected, onSelect, viewMode, role, cardWidth, cardHeight }: any) => (
   <TouchableOpacity 
     style={[
-      viewMode === 'grid' ? styles.folderCardGrid : styles.folderCard, 
+      viewMode === 'grid' 
+        ? [styles.folderCardGrid, cardWidth ? { width: cardWidth, height: cardHeight, maxWidth: cardWidth, flexGrow: 0, flexShrink: 0 } : null] 
+        : styles.folderCard, 
       isSelected && styles.selectedCard
     ]} 
     onPress={() => selectionMode ? onSelect(item) : onNavigate(item)}
@@ -548,9 +580,26 @@ const FolderCard = React.memo(({ item, onNavigate, onShowOptions, selectionMode,
     )}
     <View style={viewMode === 'grid' ? styles.folderIconGrid : styles.folderIcon}>
       {item.isVirtual ? (
-        <QrCode size={viewMode === 'grid' ? 32 : 24} color={Theme.colors.primary} />
+        <QrCode size={viewMode === 'grid' ? 44 : 24} color={Theme.colors.primary} />
+      ) : (item.thumbnail_url || item.image_url) ? (
+        <>
+          <OptimizedImage 
+            url={item.thumbnail_url || item.image_url} 
+            fallbackUrl={item.thumbnail_url && item.image_url ? item.image_url : undefined}
+            width={cardWidth || 120} 
+            height={cardWidth || 120} 
+            shouldLoad={true}
+            resizeMode="cover"
+          />
+          <View style={styles.folderBadge}>
+            <Folder size={11} color="#FFFFFF" fill="#D4AF37" />
+            <Text style={styles.folderBadgeText}>FOLDER</Text>
+          </View>
+        </>
       ) : (
-        <Folder size={viewMode === 'grid' ? 32 : 24} color={Theme.colors.primary} fill={Theme.colors.surface} />
+        <View style={styles.folderEmptyIcon}>
+          <Folder size={viewMode === 'grid' ? 44 : 24} color={Theme.colors.primary} fill={Theme.colors.surface} />
+        </View>
       )}
     </View>
     <View style={viewMode === 'grid' ? styles.infoGrid : styles.info}>
@@ -568,15 +617,21 @@ const FolderCard = React.memo(({ item, onNavigate, onShowOptions, selectionMode,
   </TouchableOpacity>
 ), (prevProps, nextProps) => {
   return prevProps.item.id === nextProps.item.id &&
+         prevProps.item.thumbnail_url === nextProps.item.thumbnail_url &&
+         prevProps.item.image_url === nextProps.item.image_url &&
          prevProps.isSelected === nextProps.isSelected &&
          prevProps.selectionMode === nextProps.selectionMode &&
-         prevProps.viewMode === nextProps.viewMode;
+         prevProps.viewMode === nextProps.viewMode &&
+         prevProps.cardWidth === nextProps.cardWidth &&
+         prevProps.cardHeight === nextProps.cardHeight;
 });
 
-const ItemCard = React.memo(({ item, onShowOptions, onPress, selectionMode, isSelected, onSelect, viewMode, role, shouldLoad }: any) => (
+const ItemCard = React.memo(({ item, onShowOptions, onPress, selectionMode, isSelected, onSelect, viewMode, role, shouldLoad, cardWidth, cardHeight }: any) => (
   <TouchableOpacity 
     style={[
-      viewMode === 'grid' ? styles.itemCardGrid : styles.itemCard, 
+      viewMode === 'grid' 
+        ? [styles.itemCardGrid, cardWidth ? { width: cardWidth, height: cardHeight, maxWidth: cardWidth, flexGrow: 0, flexShrink: 0 } : null] 
+        : styles.itemCard, 
       isSelected && styles.selectedCard
     ]} 
     onPress={() => selectionMode ? onSelect(item) : onPress(item)}
@@ -591,13 +646,13 @@ const ItemCard = React.memo(({ item, onShowOptions, onPress, selectionMode, isSe
         <OptimizedImage 
           url={item.thumbnail_url || item.image_url} 
           fallbackUrl={item.thumbnail_url && item.image_url ? item.image_url : undefined}
-          width={viewMode === 'grid' ? 120 : 44} 
-          height={viewMode === 'grid' ? 120 : 44} 
+          width={cardWidth || 120} 
+          height={cardWidth || 120} 
           shouldLoad={shouldLoad ?? true}
           resizeMode={viewMode === 'grid' ? 'cover' : 'contain'}
         />
       ) : (
-        <Package size={viewMode === 'grid' ? 24 : 20} color={Theme.colors.text.secondary} />
+        <Package size={viewMode === 'grid' ? 44 : 20} color={Theme.colors.text.secondary} />
       )}
     </View>
     <View style={viewMode === 'grid' ? styles.infoGrid : styles.info}>
@@ -631,7 +686,9 @@ const ItemCard = React.memo(({ item, onShowOptions, onPress, selectionMode, isSe
          prevProps.isSelected === nextProps.isSelected &&
          prevProps.selectionMode === nextProps.selectionMode &&
          prevProps.viewMode === nextProps.viewMode &&
-         prevProps.shouldLoad === nextProps.shouldLoad;
+         prevProps.shouldLoad === nextProps.shouldLoad &&
+         prevProps.cardWidth === nextProps.cardWidth &&
+         prevProps.cardHeight === nextProps.cardHeight;
 });
 
 const EXHIBITION_FOLDER = { 
@@ -644,7 +701,25 @@ const EXHIBITION_FOLDER = {
 
 export default function InventoryScreen({ onEstimation }: { onEstimation: (item: any) => void }) {
   const { width: windowWidth } = useWindowDimensions();
-  const containerWidth = windowWidth;
+  const [containerWidth, setContainerWidth] = useState<number>(() => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      return window.innerWidth || windowWidth;
+    }
+    return windowWidth;
+  });
+
+  useEffect(() => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const handleResize = () => {
+        setContainerWidth(window.innerWidth);
+      };
+      handleResize();
+      window.addEventListener('resize', handleResize);
+      return () => window.removeEventListener('resize', handleResize);
+    } else {
+      setContainerWidth(windowWidth);
+    }
+  }, [windowWidth]);
 
   const [items, setItems] = useState<any[]>([]);
   const [folders, setFolders] = useState<any[]>([]);
@@ -929,7 +1004,65 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
         return;
       }
 
-      const combinedFolders: any[] = [...(catRes.data || [])];
+      const rawFolders = catRes.data || [];
+      const catIds = rawFolders.map((c: any) => c.id).filter((id: string) => id !== 'virtual-exhibition');
+      
+      const folderThumbnails: Record<string, string> = {};
+      if (catIds.length > 0) {
+        try {
+          // 1. Direct items with photos in these categories
+          const { data: directItems } = await supabase
+            .from('items')
+            .select('category_id, thumbnail_url, image_url')
+            .in('category_id', catIds)
+            .or('thumbnail_url.not.is.null,image_url.not.is.null')
+            .limit(200);
+
+          (directItems || []).forEach((item: any) => {
+            if (!folderThumbnails[item.category_id]) {
+              folderThumbnails[item.category_id] = item.thumbnail_url || item.image_url;
+            }
+          });
+
+          // 2. For root folders with subcategories (e.g. DIAMOND, GOLD), find items inside their subcategories
+          const missingCatIds = catIds.filter((id: string) => !folderThumbnails[id]);
+          if (missingCatIds.length > 0 && allCategories.length > 0) {
+            const subToParentMap: Record<string, string> = {};
+            const allSubIds: string[] = [];
+
+            missingCatIds.forEach((pid: string) => {
+              const subs = allCategories.filter((c: any) => c.parent_id === pid).map((c: any) => c.id);
+              subs.forEach((sid: string) => {
+                subToParentMap[sid] = pid;
+                allSubIds.push(sid);
+              });
+            });
+
+            if (allSubIds.length > 0) {
+              const { data: subItems } = await supabase
+                .from('items')
+                .select('category_id, thumbnail_url, image_url')
+                .in('category_id', allSubIds)
+                .or('thumbnail_url.not.is.null,image_url.not.is.null')
+                .limit(200);
+
+              (subItems || []).forEach((item: any) => {
+                const pid = subToParentMap[item.category_id];
+                if (pid && !folderThumbnails[pid]) {
+                  folderThumbnails[pid] = item.thumbnail_url || item.image_url;
+                }
+              });
+            }
+          }
+        } catch (thumbErr) {
+          console.warn('Folder thumbnails fetch error:', thumbErr);
+        }
+      }
+
+      const combinedFolders: any[] = rawFolders.map((f: any) => ({
+        ...f,
+        thumbnail_url: folderThumbnails[f.id] || null,
+      }));
       if (!parentId) combinedFolders.unshift(EXHIBITION_FOLDER);
       setFolders(combinedFolders);
 
@@ -985,7 +1118,7 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
       setLoading(false); 
       isFetching.current = false;
     }
-  }, [currentFolder, selectedLocation]);
+  }, [currentFolder, selectedLocation, allCategories]);
 
   const fetchMoreItems = React.useCallback(async () => {
     if (loading || loadingMore || !hasMoreItems) return;
@@ -1069,6 +1202,12 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
     }
   }, [currentFolder, selectedLocation, itemsPage, loading, loadingMore, hasMoreItems]);
 
+  const isResolvingInitialFolder = React.useRef(
+    Platform.OS === 'web' && typeof window !== 'undefined'
+      ? !!new URLSearchParams(window.location.search).get('folderId')
+      : false
+  );
+
   useEffect(() => {
     fetchLocations();
     fetchMasterRates();
@@ -1077,16 +1216,49 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
     if (Platform.OS === 'web') {
       const params = new URLSearchParams(window.location.search);
       const folderId = params.get('folderId');
+      const itemId = params.get('itemId');
+
       if (folderId) {
         if (folderId === 'virtual-exhibition') {
+          isResolvingInitialFolder.current = false;
           setCurrentFolder(EXHIBITION_FOLDER);
         } else {
           const fetchFolder = async () => {
-            const { data } = await supabase.from('categories').select('*').eq('id', folderId).single();
-            if (data) setCurrentFolder(data);
+            try {
+              const { data } = await supabase.from('categories').select('*').eq('id', folderId).single();
+              if (data) {
+                if (data.parent_id) {
+                  const { data: parentCat } = await supabase.from('categories').select('*').eq('id', data.parent_id).single();
+                  if (parentCat) setHistory([parentCat]);
+                }
+                setCurrentFolder(data);
+              }
+            } catch (err) {
+              console.error('Error fetching initial folder:', err);
+            } finally {
+              isResolvingInitialFolder.current = false;
+            }
           };
           fetchFolder();
         }
+      } else {
+        isResolvingInitialFolder.current = false;
+      }
+
+      // Initial item resolution
+      if (itemId) {
+        const fetchInitialItem = async () => {
+          try {
+            const { data } = await supabase.from('items').select('*').eq('id', itemId).single();
+            if (data) {
+              setSelectedItem(data);
+              setIsDetailsVisible(true);
+            }
+          } catch (err) {
+            console.error('Error fetching initial item:', err);
+          }
+        };
+        fetchInitialItem();
       }
     }
   }, [fetchLocations, fetchMasterRates, fetchAllCategories]);
@@ -1094,26 +1266,61 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
   useEffect(() => {
     if (Platform.OS === 'web') {
       const handlePopState = (event: PopStateEvent) => {
+        const params = new URLSearchParams(window.location.search);
+        const folderId = params.get('folderId');
+        const itemId = params.get('itemId');
+
+        // Handle item modal popup state
+        if (itemId) {
+          if (!selectedItem || selectedItem.id !== itemId) {
+            supabase.from('items').select('*').eq('id', itemId).single().then(({ data }) => {
+              if (data) {
+                setSelectedItem(data);
+                setIsDetailsVisible(true);
+              }
+            });
+          }
+        } else {
+          setIsDetailsVisible(false);
+          setIsModalVisible(false);
+        }
+
+        // Handle folder navigation state
         if (event.state && event.state.type === 'folder') {
           setCurrentFolder(event.state.folder || null);
         } else if (!event.state) {
-           const params = new URLSearchParams(window.location.search);
-           if (!params.get('folderId')) setCurrentFolder(null);
+          if (!folderId) setCurrentFolder(null);
         }
       };
       window.addEventListener('popstate', handlePopState);
       return () => window.removeEventListener('popstate', handlePopState);
     }
-  }, []);
+  }, [selectedItem]);
 
   const navigateBack = React.useCallback(() => {
+    setIsDetailsVisible(false);
+    setSelectedItem(null);
+    setIsModalVisible(false);
+
     const newHistory = [...history];
     const prevFolder = newHistory.pop();
     setHistory(newHistory);
     setCurrentFolder(prevFolder || null);
     
-    if (Platform.OS === 'web' && window.history.state?.type === 'folder') {
-        window.history.back();
+    if (Platform.OS === 'web') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', 'inventory');
+      if (prevFolder?.id) {
+        url.searchParams.set('folderId', prevFolder.id);
+      } else {
+        url.searchParams.delete('folderId');
+      }
+      url.searchParams.delete('itemId');
+      window.history.pushState(
+        { type: 'folder', folderId: prevFolder?.id || null, folder: prevFolder || null, tab: 'inventory' },
+        '',
+        url.search
+      );
     }
   }, [history]);
 
@@ -1134,6 +1341,11 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
   }, [currentFolder, selectionMode, navigateBack]);
 
   useEffect(() => {
+    // If we are waiting for the initial folder from URL to resolve, don't fetch root or clear URL
+    if (isResolvingInitialFolder.current) {
+      return;
+    }
+
     fetchContents();
     setSelectionMode(false);
     setSelectedIds(new Set());
@@ -1172,11 +1384,13 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
 
   const stats = React.useMemo(() => {
     if (!statsItems || statsItems.length === 0) return { folders: folders.length, items: 0, totalValue: 0 };
-    const totalValue = statsItems.reduce((acc, item) => {
-      return acc + calculateEstimation(item, masterRates);
-    }, 0);
+    const totalValue = role === 'admin'
+      ? statsItems.reduce((acc, item) => {
+          return acc + calculateEstimation(item, masterRates);
+        }, 0)
+      : 0;
     return { folders: folders.length, items: statsItems.length, totalValue: totalValue };
-  }, [statsItems, folders.length, masterRates, calculateEstimation]);
+  }, [statsItems, folders.length, masterRates, calculateEstimation, role]);
 
   const addToExhibition = async (sku: string) => {
     try {
@@ -1214,9 +1428,61 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
   }, [currentFolder]);
 
   const showQR = React.useCallback((item: any) => { setSelectedItem(item); setQrModalVisible(true); }, []);
-  const showDetails = React.useCallback((item: any) => { setSelectedItem(item); setIsDetailsVisible(true); }, []);
+
+  const showDetails = React.useCallback((item: any) => { 
+    setSelectedItem(item); 
+    setIsDetailsVisible(true); 
+    if (Platform.OS === 'web') {
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', 'inventory');
+      if (currentFolder?.id) url.searchParams.set('folderId', currentFolder.id);
+      url.searchParams.set('itemId', item.id);
+      window.history.pushState({ type: 'item', itemId: item.id, folderId: currentFolder?.id, tab: 'inventory' }, '', url.search);
+    }
+  }, [currentFolder]);
+
+  const closeDetails = React.useCallback(() => {
+    setIsDetailsVisible(false);
+    setSelectedItem(null);
+    if (Platform.OS === 'web') {
+      if (window.history.state?.type === 'item') {
+        window.history.back();
+      } else {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('itemId');
+        window.history.replaceState({ type: 'folder', folderId: currentFolder?.id, folder: currentFolder, tab: 'inventory' }, '', url.search);
+      }
+    }
+  }, [currentFolder]);
+
   const openMoveModal = React.useCallback((item: any, type: 'item' | 'folder') => { setItemsToMove([{ id: item.id, name: item.name, type }]); setMoveModalVisible(true); }, []);
-  const openEditModal = React.useCallback((item: any) => { setEditingItem(item); setIsModalVisible(true); }, []);
+
+  const openEditModal = React.useCallback((item: any) => { 
+    setEditingItem(item); 
+    setIsModalVisible(true); 
+    if (Platform.OS === 'web' && item?.id) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', 'inventory');
+      if (currentFolder?.id) url.searchParams.set('folderId', currentFolder.id);
+      url.searchParams.set('itemId', item.id);
+      window.history.pushState({ type: 'edit_item', itemId: item.id, folderId: currentFolder?.id, tab: 'inventory' }, '', url.search);
+    }
+  }, [currentFolder]);
+
+  const closeEditModal = React.useCallback(() => {
+    setIsModalVisible(false);
+    setEditingItem(null);
+    if (Platform.OS === 'web') {
+      if (window.history.state?.type === 'edit_item') {
+        window.history.back();
+      } else {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('itemId');
+        window.history.replaceState({ type: 'folder', folderId: currentFolder?.id, folder: currentFolder, tab: 'inventory' }, '', url.search);
+      }
+    }
+  }, [currentFolder]);
+
   const openAddModal = React.useCallback(() => { setEditingItem(null); setIsModalVisible(true); }, []);
 
   const handleShowOptions = React.useCallback((item: any, type: 'item' | 'folder') => {
@@ -1298,7 +1564,28 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
     });
   }, [items, search, selectedLocation]);
 
-  const numColumns = viewMode === 'grid' ? (containerWidth > 1800 ? 12 : containerWidth > 1400 ? 10 : containerWidth > 1000 ? 8 : containerWidth > 700 ? 6 : containerWidth > 500 ? 4 : 3) : 1;
+  const horizontalPadding = Theme.spacing.md * 2; // 32
+  const gridGap = Theme.spacing.sm; // 8
+  const availableGridWidth = Math.max(300, containerWidth - horizontalPadding);
+  
+  // Responsive card size based on screen resolution:
+  // Mobile (<600px): ~105px (3 columns)
+  // Small Tablet (600-900px): ~130px (4-5 columns)
+  // Tablet/Laptop (900-1300px): ~150px (6-7 columns)
+  // Desktop (1300-1700px): ~165px (7-9 columns)
+  // Large Monitor (>1700px): ~175px (9-11 columns)
+  const targetCardWidth = containerWidth > 1700 ? 175 : containerWidth > 1300 ? 165 : containerWidth > 900 ? 150 : containerWidth > 600 ? 130 : 105;
+  const numColumns = viewMode === 'grid'
+    ? Math.max(2, Math.floor((availableGridWidth + gridGap) / (targetCardWidth + gridGap)))
+    : 1;
+
+  // Exact card width so partial rows NEVER stretch horizontally, and full rows fill edge-to-edge
+  const cardWidth = viewMode === 'grid'
+    ? Math.floor((availableGridWidth - (numColumns - 1) * gridGap) / numColumns)
+    : undefined;
+
+  // Uniform card height for both folders and items
+  const cardHeight = cardWidth ? Math.round(cardWidth + 54) : undefined;
 
   const selectedIdsRef = React.useRef(selectedIds);
   const selectionModeRef = React.useRef(selectionMode);
@@ -1326,6 +1613,8 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
         onSelect={toggleSelect} 
         viewMode={viewModeRef.current} 
         role={roleRef.current} 
+        cardWidth={cardWidth}
+        cardHeight={cardHeight}
       />
     ) : (
       <ItemCard 
@@ -1338,21 +1627,31 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
         viewMode={viewModeRef.current} 
         role={roleRef.current} 
         shouldLoad={item.thumbnail_url ? true : activeIdsRef.current.has(item.id)}
+        cardWidth={cardWidth}
+        cardHeight={cardHeight}
       />
     );
-  }, [navigateToFolder, handleShowOptions, toggleSelect, showDetails]);
+  }, [navigateToFolder, handleShowOptions, toggleSelect, showDetails, cardWidth, cardHeight]);
 
   const combinedData = React.useMemo(() => [...folders, ...filteredItemsList], [folders, filteredItemsList]);
 
   return (
-    <View style={styles.container}>
+    <View 
+      style={styles.container}
+      onLayout={(e) => {
+        const w = e.nativeEvent.layout.width;
+        if (w > 0 && Math.abs(w - containerWidth) > 5) {
+          setContainerWidth(w);
+        }
+      }}
+    >
       <View style={styles.header}>
         <View style={styles.headerTitleRow}>
           {currentFolder && <TouchableOpacity onPress={navigateBack} style={styles.backBtn}><ArrowLeft size={24} color={Theme.colors.text.primary} /></TouchableOpacity>}
           <View>
             <Text style={styles.title}>{currentFolder ? currentFolder.name : 'Home'}</Text>
             <Text style={styles.subtitle}>
-              {role === 'admin' ? `${folders.length} Folders • ${items.length} Items` : `${folders.length} Folders`}
+              {`${folders.length} Folders • ${items.length} Items`}
             </Text>
           </View>
         </View>
@@ -1368,22 +1667,23 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
               </TouchableOpacity>
             </>
           )}
-          <TouchableOpacity onPress={() => setViewMode(viewMode === 'grid' ? 'list' : 'grid')} style={styles.refreshButton}>{viewMode === 'grid' ? <List size={20} color="white" /> : <LayoutGrid size={20} color="white" />}</TouchableOpacity>
-          <TouchableOpacity onPress={toggleSelectionMode} style={[styles.refreshButton, selectionMode && styles.activeSelectionBtn]}><CheckSquare size={20} color={selectionMode ? Theme.colors.text.black : "white"} /></TouchableOpacity>
-          <TouchableOpacity onPress={fetchContents} style={styles.refreshButton}><RefreshCcw size={20} color="white" /></TouchableOpacity>
-          {role !== 'cashier' && <TouchableOpacity style={styles.addButton} onPress={openAddModal}><Plus size={24} color={Theme.colors.text.black} /></TouchableOpacity>}
+          <TouchableOpacity onPress={() => setViewMode(viewMode === 'grid' ? 'list' : 'grid')} style={styles.refreshButton}>{viewMode === 'grid' ? <List size={20} color={Theme.colors.text.primary} /> : <LayoutGrid size={20} color={Theme.colors.text.primary} />}</TouchableOpacity>
+          <TouchableOpacity onPress={toggleSelectionMode} style={[styles.refreshButton, selectionMode && styles.activeSelectionBtn]}><CheckSquare size={20} color={selectionMode ? Theme.colors.text.black : Theme.colors.text.primary} /></TouchableOpacity>
+          <TouchableOpacity onPress={fetchContents} style={styles.refreshButton}><RefreshCcw size={20} color={Theme.colors.text.primary} /></TouchableOpacity>
+          {(role === 'admin' || role === 'inventory') && <TouchableOpacity style={styles.addButton} onPress={openAddModal}><Plus size={24} color={Theme.colors.text.black} /></TouchableOpacity>}
         </View>
       </View>
 
       <View style={styles.summaryBar}>
         <View style={styles.summaryItem}><Text style={styles.summaryLabel}>Folders</Text><Text style={styles.summaryValue}>{stats.folders}</Text></View>
+        <View style={styles.summaryDivider} />
+        <View style={styles.summaryItem}><Text style={styles.summaryLabel}>Items</Text><Text style={styles.summaryValue}>{stats.items}</Text></View>
         {role === 'admin' && (
           <>
             <View style={styles.summaryDivider} />
-            <View style={styles.summaryItem}><Text style={styles.summaryLabel}>Items</Text><Text style={styles.summaryValue}>{stats.items}</Text></View>
+            <View style={styles.summaryItem}><Text style={styles.summaryLabel}>Total Value</Text><Text style={styles.summaryValue}>₹{stats.totalValue.toLocaleString()}</Text></View>
           </>
         )}
-        <View style={styles.summaryDivider} /><View style={styles.summaryItem}><Text style={styles.summaryLabel}>Total Value</Text><Text style={styles.summaryValue}>₹{stats.totalValue.toLocaleString()}</Text></View>
       </View>
 
       <View style={styles.filterRow}>
@@ -1422,7 +1722,7 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
                   </View>
                   <View style={[styles.searchGroupItems, viewMode === 'grid' && { flexDirection: 'row', flexWrap: 'wrap', gap: Theme.spacing.sm }]}>
                     {displayItems.map((item: any) => (
-                      <View key={item.id} style={viewMode === 'grid' ? { width: gridItemWidth } : undefined}>
+                      <View key={item.id} style={viewMode === 'grid' ? { width: cardWidth } : undefined}>
                         <ItemCard 
                           item={item} 
                           onShowOptions={handleShowOptions} 
@@ -1433,6 +1733,8 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
                           viewMode={viewMode} 
                           role={role} 
                           shouldLoad={true} // Global search is small enough to load immediately
+                          cardWidth={cardWidth}
+                          cardHeight={cardHeight}
                         />
                       </View>
                     ))}
@@ -1464,11 +1766,11 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
         </ScrollView>
       ) : (
         <FlatList 
-          key={`${viewMode}-${numColumns}`}
+          key={`${viewMode}-${numColumns}-${cardWidth}`}
           numColumns={numColumns}
-          columnWrapperStyle={viewMode === 'grid' ? styles.columnWrapper : undefined}
+          columnWrapperStyle={viewMode === 'grid' ? [styles.columnWrapper, { justifyContent: 'flex-start' }] : undefined}
           data={combinedData}
-          extraData={[selectedIds, selectionMode, viewMode, activeIds]}
+          extraData={[selectedIds, selectionMode, viewMode, activeIds, cardWidth, cardHeight]}
           initialNumToRender={6}
           maxToRenderPerBatch={20}
           windowSize={5}
@@ -1502,8 +1804,8 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
         </View>
       </Modal>
 
-      <ItemFolderModal isVisible={isModalVisible} onClose={() => setIsModalVisible(false)} onSave={fetchContents} currentFolderId={currentFolder ? currentFolder.id : null} initialData={editingItem} />
-      <ItemDetailsModal isVisible={isDetailsVisible} onClose={() => setIsDetailsVisible(false)} item={selectedItem} onEdit={openEditModal} onEstimate={(item) => { setIsDetailsVisible(false); onEstimation(item); }} />
+      <ItemFolderModal isVisible={isModalVisible} onClose={closeEditModal} onSave={fetchContents} currentFolderId={currentFolder ? currentFolder.id : null} initialData={editingItem} />
+      <ItemDetailsModal isVisible={isDetailsVisible} onClose={closeDetails} item={selectedItem} onEdit={openEditModal} onEstimate={(item) => { closeDetails(); onEstimation(item); }} />
       <MoveModal isVisible={moveModalVisible} onClose={() => setMoveModalVisible(false)} onMove={fetchContents} itemsToMove={itemsToMove} />
       <AutoOrganizeModal isVisible={autoOrganizeVisible} onClose={() => setAutoOrganizeVisible(false)} onComplete={fetchContents} />
       <BatchThumbnailCropperModal isVisible={batchCropperVisible} onClose={() => setBatchCropperVisible(false)} onRefreshInventory={fetchContents} />

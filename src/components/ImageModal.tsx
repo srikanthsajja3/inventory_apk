@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Modal, View, Image, StyleSheet, TouchableOpacity, Text, Dimensions, Platform, StatusBar, Animated } from 'react-native';
-import { PinchGestureHandler, PanGestureHandler, State, GestureHandlerRootView } from 'react-native-gesture-handler';
+import { Modal, View, StyleSheet, TouchableOpacity, Text, Dimensions, Platform, StatusBar } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { ImageZoom, ImageZoomRef, ZOOM_TYPE } from '@likashefqet/react-native-image-zoom';
 import { getOptimizedImageUrl } from '../utils/images';
 import { Theme } from '../theme';
 import { X, ChevronLeft, ChevronRight } from 'lucide-react-native';
@@ -19,31 +20,32 @@ const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
 
 const ImageModal: React.FC<ImageModalProps> = ({ visible, onClose, urls, initialIndex, title, netWt, grossWt }) => {
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
-  const [currentScale, setCurrentScale] = useState(1);
-  
-  // Animation values for zoom and pan
-  const scale = useRef(new Animated.Value(1)).current;
-  const translateX = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(0)).current;
-  
-  const lastScale = useRef(1);
-  const lastTranslateX = useRef(0);
-  const lastTranslateY = useRef(0);
+  const [showUI, setShowUI] = useState(true);
+  const zoomRef = useRef<ImageZoomRef>(null);
 
-  // Prevention of browser zoom on Web (Desktop only)
+  // Sync index and reset UI on visibility or initialIndex change
+  useEffect(() => {
+    setCurrentIndex(initialIndex);
+    setShowUI(true);
+    zoomRef.current?.reset();
+  }, [initialIndex, visible]);
+
+  // Desktop web wheel support
   useEffect(() => {
     if (Platform.OS === 'web' && visible) {
+      let currentScaleVal = 1;
       const handleWheel = (e: WheelEvent) => {
         if (e.ctrlKey) {
           e.preventDefault();
-          // Implement custom zoom for trackpad pinch / Ctrl+Wheel
           const delta = -e.deltaY;
-          const zoomStep = 0.01;
-          const newScale = Math.max(1, Math.min(5, lastScale.current + delta * zoomStep));
-          
-          lastScale.current = newScale;
-          scale.setValue(newScale);
-          setCurrentScale(newScale);
+          const zoomStep = 0.02;
+          currentScaleVal = Math.max(1, Math.min(5, currentScaleVal + delta * zoomStep));
+          zoomRef.current?.zoom({
+            scale: currentScaleVal,
+            x: e.clientX,
+            y: e.clientY,
+          });
+          setShowUI(currentScaleVal <= 1.1);
         }
       };
 
@@ -54,106 +56,21 @@ const ImageModal: React.FC<ImageModalProps> = ({ visible, onClose, urls, initial
     }
   }, [visible]);
 
-  // Double click to reset on web
-  const handleDoubleClick = () => {
-    if (Platform.OS === 'web') {
-      resetZoom();
-    }
-  };
-
-  useEffect(() => {
-    setCurrentIndex(initialIndex);
-    resetZoom();
-  }, [initialIndex, visible]);
-
-  const resetZoom = () => {
-    scale.setValue(1);
-    translateX.setOffset(0);
-    translateX.setValue(0);
-    translateY.setOffset(0);
-    translateY.setValue(0);
-    lastScale.current = 1;
-    lastTranslateX.current = 0;
-    lastTranslateY.current = 0;
-    setCurrentScale(1);
-  };
-
   if (!urls || urls.length === 0) return null;
 
   const handleNext = () => {
     if (currentIndex < urls.length - 1) {
       setCurrentIndex(currentIndex + 1);
-      resetZoom();
+      setShowUI(true);
+      zoomRef.current?.reset();
     }
   };
 
   const handlePrev = () => {
     if (currentIndex > 0) {
       setCurrentIndex(currentIndex - 1);
-      resetZoom();
-    }
-  };
-
-  // Pinch Gesture
-  const onPinchGestureEvent = Animated.event(
-    [{ nativeEvent: { scale: scale } }],
-    { 
-      useNativeDriver: false,
-      listener: (event: any) => {
-        const s = lastScale.current * event.nativeEvent.scale;
-        if (s !== currentScale) {
-          setCurrentScale(s);
-        }
-      }
-    }
-  );
-
-  const onPinchHandlerStateChange = (event: any) => {
-    if (event.nativeEvent.oldState === State.ACTIVE) {
-      lastScale.current *= event.nativeEvent.scale;
-      if (lastScale.current < 1) {
-        lastScale.current = 1;
-        setCurrentScale(1);
-        Animated.spring(scale, {
-          toValue: 1,
-          useNativeDriver: false,
-        }).start();
-        
-        // Reset translation when zoomed out
-        lastTranslateX.current = 0;
-        lastTranslateY.current = 0;
-        translateX.setOffset(0);
-        translateX.setValue(0);
-        translateY.setOffset(0);
-        translateY.setValue(0);
-      } else {
-        scale.setValue(lastScale.current);
-        setCurrentScale(lastScale.current);
-      }
-    }
-  };
-
-  // Pan Gesture
-  const onPanGestureEvent = Animated.event(
-    [
-      {
-        nativeEvent: {
-          translationX: translateX,
-          translationY: translateY,
-        },
-      },
-    ],
-    { useNativeDriver: false }
-  );
-
-  const onPanHandlerStateChange = (event: any) => {
-    if (event.nativeEvent.oldState === State.ACTIVE) {
-      lastTranslateX.current += event.nativeEvent.translationX;
-      lastTranslateY.current += event.nativeEvent.translationY;
-      translateX.setOffset(lastTranslateX.current);
-      translateX.setValue(0);
-      translateY.setOffset(lastTranslateY.current);
-      translateY.setValue(0);
+      setShowUI(true);
+      zoomRef.current?.reset();
     }
   };
 
@@ -161,10 +78,8 @@ const ImageModal: React.FC<ImageModalProps> = ({ visible, onClose, urls, initial
   const fullImageUrl = getOptimizedImageUrl(currentUrl, {
     width: 1200,
     quality: 90,
-    format: 'origin', 
+    format: 'origin',
   });
-
-  const showUI = currentScale <= 1.1;
 
   return (
     <Modal
@@ -174,11 +89,11 @@ const ImageModal: React.FC<ImageModalProps> = ({ visible, onClose, urls, initial
       onRequestClose={onClose}
     >
       <StatusBar barStyle="light-content" />
-      <GestureHandlerRootView style={{ flex: 1 }}>
+      <GestureHandlerRootView style={styles.root}>
         <View style={styles.container}>
-          {/* Minimal Close Button Overlay */}
-          <TouchableOpacity style={styles.closeButtonOverlay} onPress={onClose}>
-            <X size={28} color="#fff" />
+          {/* Close Button Overlay */}
+          <TouchableOpacity style={styles.closeButtonOverlay} onPress={onClose} activeOpacity={0.8}>
+            <X size={26} color="#fff" />
           </TouchableOpacity>
 
           {/* Counter Overlay */}
@@ -187,64 +102,60 @@ const ImageModal: React.FC<ImageModalProps> = ({ visible, onClose, urls, initial
               <Text style={styles.counterText}>{currentIndex + 1} / {urls.length}</Text>
             </View>
           )}
-          
+
+          {/* Main Zoomable Image View */}
           <View style={styles.imageContainer}>
+            {/* Previous Photo Button */}
             {urls.length > 1 && showUI && (
-              <TouchableOpacity 
-                style={[styles.navButton, styles.leftButton, currentIndex === 0 && styles.disabledButton]} 
+              <TouchableOpacity
+                style={[styles.navButton, styles.leftButton, currentIndex === 0 && styles.disabledButton]}
                 onPress={handlePrev}
                 disabled={currentIndex === 0}
+                activeOpacity={0.7}
               >
-                <ChevronLeft size={32} color={currentIndex === 0 ? "#ccc" : "#fff"} />
+                <ChevronLeft size={32} color={currentIndex === 0 ? '#555' : '#fff'} />
               </TouchableOpacity>
             )}
 
-            <PanGestureHandler
-              onGestureEvent={onPanGestureEvent}
-              onHandlerStateChange={onPanHandlerStateChange}
-              enabled={currentScale > 1}
-            >
-              <Animated.View style={styles.animatedWrapper}>
-                <PinchGestureHandler
-                  onGestureEvent={onPinchGestureEvent}
-                  onHandlerStateChange={onPinchHandlerStateChange}
-                >
-                  <Animated.View style={[
-                    styles.animatedImageContainer,
-                    {
-                      transform: [
-                        { scale: scale },
-                        { translateX: translateX },
-                        { translateY: translateY },
-                      ],
-                    }
-                  ]}>
-                    <Image
-                      key={currentUrl}
-                      source={{ uri: fullImageUrl }}
-                      style={styles.fullImage}
-                      resizeMode="contain"
-                    />
-                  </Animated.View>
-                </PinchGestureHandler>
-              </Animated.View>
-            </PanGestureHandler>
+            <ImageZoom
+              key={currentUrl}
+              ref={zoomRef}
+              uri={fullImageUrl}
+              minScale={1}
+              maxScale={5}
+              doubleTapScale={3}
+              isDoubleTapEnabled={true}
+              isSingleTapEnabled={true}
+              isPinchEnabled={true}
+              isPanEnabled={true}
+              onDoubleTap={(zoomType) => {
+                setShowUI(zoomType === ZOOM_TYPE.ZOOM_OUT);
+              }}
+              onSingleTap={() => {
+                setShowUI((prev) => !prev);
+              }}
+              style={styles.fullImage}
+              resizeMode="contain"
+            />
 
+            {/* Next Photo Button */}
             {urls.length > 1 && showUI && (
-              <TouchableOpacity 
-                style={[styles.navButton, styles.rightButton, currentIndex === urls.length - 1 && styles.disabledButton]} 
+              <TouchableOpacity
+                style={[styles.navButton, styles.rightButton, currentIndex === urls.length - 1 && styles.disabledButton]}
                 onPress={handleNext}
                 disabled={currentIndex === urls.length - 1}
+                activeOpacity={0.7}
               >
-                <ChevronRight size={32} color={currentIndex === urls.length - 1 ? "#ccc" : "#fff"} />
+                <ChevronRight size={32} color={currentIndex === urls.length - 1 ? '#555' : '#fff'} />
               </TouchableOpacity>
             )}
           </View>
 
-          {title && (
+          {/* Product Title and Details Overlay */}
+          {title && showUI && (
             <View style={styles.titleOverlay}>
               <Text style={styles.titleText}>{title}</Text>
-              {(netWt || grossWt) && (
+              {(netWt !== undefined || grossWt !== undefined) && (
                 <View style={styles.weightRow}>
                   {grossWt !== undefined && (
                     <View style={styles.weightBadge}>
@@ -269,26 +180,13 @@ const ImageModal: React.FC<ImageModalProps> = ({ visible, onClose, urls, initial
 };
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
   container: {
     flex: 1,
     backgroundColor: '#000',
-  },
-  animatedWrapper: {
-    flex: 1,
-    width: '100%',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  animatedImageContainer: {
-    width: '100%',
-    height: '100%',
-    justifyContent: 'center',
-    alignItems: 'center',
-    ...Platform.select({
-      web: {
-        touchAction: 'none', // Critical for web to prevent page zoom
-      }
-    })
+    position: 'relative',
   },
   closeButtonOverlay: {
     position: 'absolute',
@@ -306,9 +204,9 @@ const styles = StyleSheet.create({
     top: Platform.OS === 'ios' ? 65 : 35,
     left: 20,
     zIndex: 100,
-    backgroundColor: 'rgba(0,0,0,0.3)',
+    backgroundColor: 'rgba(0,0,0,0.4)',
     paddingHorizontal: 12,
-    paddingVertical: 4,
+    paddingVertical: 5,
     borderRadius: 15,
   },
   counterText: {
@@ -328,42 +226,45 @@ const styles = StyleSheet.create({
   },
   navButton: {
     position: 'absolute',
-    zIndex: 10,
-    backgroundColor: 'rgba(0,0,0,0.4)',
-    width: 50,
-    height: 50,
-    borderRadius: 25,
+    zIndex: 50,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     justifyContent: 'center',
     alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
   },
   leftButton: {
-    left: 10,
+    left: 14,
   },
   rightButton: {
-    right: 10,
+    right: 14,
   },
   disabledButton: {
     opacity: 0,
   },
   titleOverlay: {
     position: 'absolute',
-    bottom: 40,
+    bottom: 35,
     alignSelf: 'center',
-    backgroundColor: 'rgba(0,0,0,0.7)',
+    backgroundColor: 'rgba(0,0,0,0.75)',
     paddingHorizontal: 20,
     paddingVertical: 12,
-    borderRadius: 20,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.3)',
+    borderColor: 'rgba(255,255,255,0.25)',
     maxWidth: '85%',
     alignItems: 'center',
+    zIndex: 40,
   },
   titleText: {
     fontSize: 16,
     fontWeight: '800',
     color: '#fff',
     textAlign: 'center',
-    marginBottom: 8,
+    marginBottom: 6,
   },
   weightRow: {
     flexDirection: 'row',
@@ -373,7 +274,7 @@ const styles = StyleSheet.create({
   weightBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: 'rgba(255,255,255,0.12)',
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 8,

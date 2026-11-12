@@ -693,19 +693,10 @@ export default function ItemFolderModal({ isVisible, onClose, onSave, currentFol
           labour_amt: parseFloat(form.labour_amt) || 0,
           doc_no: form.doc_no || null,
           doc_date: form.doc_date || null,
-          size: form.size || null,
           labeling_date: form.labeling_date || null,
-          purch_wastage_rate: parseFloat(form.purch_wastage_rate) || 0,
-          quality: form.quality || null,
-          other_charges: parseFloat(form.other_charges) || 0,
-          dia_purchase_amt: parseFloat(form.dia_purchase_amt) || 0,
-          stone_purchase_amt: parseFloat(form.stone_purchase_amt) || 0,
           huid: form.huid || null,
           stones_in_detail: form.stones_in_detail || null,
-          dai_rd: parseFloat(form.dai_rd) || 0,
-          dai_pear: parseFloat(form.dai_pear) || 0,
-          dai_stb: parseFloat(form.dai_stb) || 0,
-          igi_fee: parseFloat(form.igi_fee) || 0,
+          other_charges: parseFloat(form.other_charges) || 0,
           prc_amount: parseFloat(form.prc_amount) || 0
         };
 

@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { StyleSheet, View, Text, TouchableOpacity, StatusBar, ActivityIndicator, BackHandler, Platform, TextInput, Alert, Image, Modal } from 'react-native';
 import { SafeAreaView, SafeAreaProvider } from 'react-native-safe-area-context';
-import { LayoutDashboard, Package, Scan, History, Users, Settings, Lock, Eye, EyeOff, User as UserIcon, RefreshCw, ShoppingBag, Wallet, Receipt, PenTool } from 'lucide-react-native';
+import { LayoutDashboard, Package, Scan, History, Users, Settings, Lock, Eye, EyeOff, User as UserIcon, RefreshCw, ShoppingBag, Wallet, Receipt, PenTool, Sun, Moon } from 'lucide-react-native';
 import { useRole } from './src/hooks/useRole';
-import { Theme } from './src/theme';
+import { Theme, toggleTheme } from './src/theme';
 
 // Screens
 import DashboardScreen from './src/screens/DashboardScreen';
@@ -66,6 +66,22 @@ const styles = StyleSheet.create({
     fontSize: Theme.typography.size.xs,
     color: Theme.colors.text.secondary,
     fontWeight: '500',
+  },
+  themeToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: Theme.radius.sm,
+    backgroundColor: Theme.colors.surface,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+  },
+  themeToggleText: {
+    fontSize: Theme.typography.size.xs,
+    fontWeight: '700',
+    color: Theme.colors.text.primary,
   },
   content: {
     flex: 1,
@@ -191,8 +207,20 @@ const NavItem = React.memo(({ name, icon: Icon, label, isActive, onPress }: any)
   </TouchableOpacity>
 ));
 
+const getInitialTab = () => {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    const params = new URLSearchParams(window.location.search);
+    const tab = params.get('tab');
+    const folderId = params.get('folderId');
+    const itemId = params.get('itemId');
+    if (tab) return tab;
+    if (folderId || itemId) return 'inventory';
+  }
+  return 'dashboard';
+};
+
 export default function App() {
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const [activeTab, setActiveTab] = useState(getInitialTab);
   const [estimationItem, setEstimationItem] = useState<any>(null);
   const [showGoldRate, setShowGoldRate] = useState(false);
   const [showStoneMaster, setShowStoneMaster] = useState(false);
@@ -203,29 +231,46 @@ export default function App() {
   const { role, user, loading, login } = useRole();
 
   useEffect(() => {
-    // Redirect staff or cashier users if activeTab is set to inventory
-    if ((role === 'staff' || role === 'cashier') && activeTab === 'inventory') {
+    // Redirect cashier users if activeTab is set to inventory
+    if (role === 'cashier' && activeTab === 'inventory') {
       setActiveTab('dashboard');
     }
   }, [role, activeTab]);
 
   useEffect(() => {
-    // Web specific history handling
+    // Web specific history handling and URL sync
     if (Platform.OS === 'web') {
+      const syncTabFromUrl = () => {
+        const params = new URLSearchParams(window.location.search);
+        const tab = params.get('tab');
+        const folderId = params.get('folderId');
+        const itemId = params.get('itemId');
+        const targetTab = tab || ((folderId || itemId) ? 'inventory' : null);
+        
+        if (targetTab && targetTab !== activeTab) {
+          if (targetTab === 'inventory' && role === 'cashier') {
+            setActiveTab('dashboard');
+          } else {
+            setActiveTab(targetTab);
+          }
+        }
+      };
+
       const handlePopState = (event: PopStateEvent) => {
         if (event.state) {
           if (event.state.tab && event.state.tab !== activeTab) {
             setActiveTab(event.state.tab);
-          } else if (event.state.type === 'folder' && role !== 'staff' && role !== 'cashier') {
+          } else if ((event.state.type === 'folder' || event.state.type === 'item') && role !== 'cashier') {
             setActiveTab('inventory');
           }
         } else {
-          const params = new URLSearchParams(window.location.search);
-          const tab = params.get('tab');
-          if (tab && tab !== activeTab) setActiveTab(tab);
-          else if (!tab) setActiveTab('dashboard');
+          syncTabFromUrl();
         }
       };
+
+      // Sync on mount or when role updates
+      syncTabFromUrl();
+
       window.addEventListener('popstate', handlePopState);
       return () => window.removeEventListener('popstate', handlePopState);
     }
@@ -245,6 +290,7 @@ export default function App() {
       if (currentTab !== tab) {
         url.searchParams.set('tab', tab);
         url.searchParams.delete('folderId'); // Clear folderId when changing tabs
+        url.searchParams.delete('itemId'); // Clear itemId when changing tabs
         window.history.pushState({ tab }, '', url.search);
       }
     }
@@ -274,7 +320,24 @@ export default function App() {
     <View style={styles.container}>
       <View style={styles.mainWrapper}>
         <SafeAreaView style={styles.loginContainer}>
-          <StatusBar barStyle="light-content" />
+          <StatusBar barStyle={Theme.mode === 'light' ? 'dark-content' : 'light-content'} />
+          <TouchableOpacity 
+            style={[styles.themeToggleBtn, { position: 'absolute', top: 20, right: 20 }]} 
+            onPress={toggleTheme}
+            accessibilityLabel="Toggle Theme"
+          >
+            {Theme.mode === 'light' ? (
+              <>
+                <Moon size={16} color={Theme.colors.text.primary} />
+                <Text style={styles.themeToggleText}>Dark Theme</Text>
+              </>
+            ) : (
+              <>
+                <Sun size={16} color={Theme.colors.primary} />
+                <Text style={styles.themeToggleText}>White Theme</Text>
+              </>
+            )}
+          </TouchableOpacity>
           <View style={styles.loginContent}>
             <View style={styles.loginLogo}>
               <Image source={require('./assets/logo.png')} style={{ width: 80, height: 80, borderRadius: 16 }} resizeMode="contain" />
@@ -376,7 +439,7 @@ export default function App() {
     <View style={styles.container}>
       <View style={styles.mainWrapper}>
         <SafeAreaView style={{ flex: 1 }} edges={['top', 'left', 'right']}>
-          <StatusBar barStyle="light-content" />
+          <StatusBar barStyle={Theme.mode === 'light' ? 'dark-content' : 'light-content'} />
           <View style={styles.header}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <Image source={require('./assets/logo.png')} style={{ width: 32, height: 32, borderRadius: 6 }} resizeMode="contain" />
@@ -388,6 +451,24 @@ export default function App() {
                 </View>
               </View>
             </View>
+
+            <TouchableOpacity 
+              style={styles.themeToggleBtn} 
+              onPress={toggleTheme}
+              accessibilityLabel="Toggle Theme"
+            >
+              {Theme.mode === 'light' ? (
+                <>
+                  <Moon size={16} color={Theme.colors.text.primary} />
+                  <Text style={styles.themeToggleText}>Dark Theme</Text>
+                </>
+              ) : (
+                <>
+                  <Sun size={16} color={Theme.colors.primary} />
+                  <Text style={styles.themeToggleText}>White Theme</Text>
+                </>
+              )}
+            </TouchableOpacity>
           </View>
           
           <View style={styles.content}>
@@ -396,7 +477,7 @@ export default function App() {
 
           <View style={styles.tabBar}>
             <NavItem name="dashboard" icon={LayoutDashboard} label="Home" isActive={activeTab === 'dashboard'} onPress={changeTab} />
-            {(role === 'admin' || role === 'inventory') && <NavItem name="inventory" icon={Package} label="Items" isActive={activeTab === 'inventory'} onPress={changeTab} />}
+            {(role === 'admin' || role === 'inventory' || role === 'staff') && <NavItem name="inventory" icon={Package} label="Items" isActive={activeTab === 'inventory'} onPress={changeTab} />}
             <NavItem name="scan" icon={Scan} label="Scan" isActive={activeTab === 'scan'} onPress={changeTab} />
             {role === 'admin' && <NavItem name="vendor" icon={Users} label="Vendors" isActive={activeTab === 'vendor'} onPress={changeTab} />}
             <NavItem name="history" icon={History} label="History" isActive={activeTab === 'history'} onPress={changeTab} />
