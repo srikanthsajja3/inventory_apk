@@ -1579,24 +1579,26 @@ Billed By: ${soldBy}
                 </TouchableOpacity>
               </View>
 
-              <TouchableOpacity 
-                style={[
-                  styles.clearanceTickBadge, 
-                  isCleared ? styles.clearanceTickBadgeActive : styles.clearanceTickBadgeInactive
-                ]} 
-                onPress={toggleClearance}
-                activeOpacity={0.7}
-                accessibilityLabel="Staff Clearance Tick"
-              >
-                {isCleared ? (
-                  <CheckCircle2 size={16} color="#10b981" />
-                ) : (
-                  <Circle size={16} color={Theme.colors.text.muted} />
-                )}
-                <Text style={[styles.clearanceTickText, isCleared && styles.clearanceTickTextActive]}>
-                  {isCleared ? 'Everything Clear ✓' : 'Clear?'}
-                </Text>
-              </TouchableOpacity>
+              {role !== 'admin' && (
+                <TouchableOpacity 
+                  style={[
+                    styles.clearanceTickBadge, 
+                    isCleared ? styles.clearanceTickBadgeActive : styles.clearanceTickBadgeInactive
+                  ]} 
+                  onPress={toggleClearance}
+                  activeOpacity={0.7}
+                  accessibilityLabel="Staff Clearance Tick"
+                >
+                  {isCleared ? (
+                    <CheckCircle2 size={16} color="#10b981" />
+                  ) : (
+                    <Circle size={16} color={Theme.colors.text.muted} />
+                  )}
+                  <Text style={[styles.clearanceTickText, isCleared && styles.clearanceTickTextActive]}>
+                    {isCleared ? 'Everything Clear ✓' : 'Clear?'}
+                  </Text>
+                </TouchableOpacity>
+              )}
             </View>
             <Text style={[styles.itemName, { fontSize: isTablet ? 22 : 16 }]} numberOfLines={1}>{calcData.name}</Text>
           </View>
@@ -1725,43 +1727,45 @@ Billed By: ${soldBy}
           </View>
         </View>
 
-        <View style={{ height: 100 }} />
+        <View style={{ height: role === 'admin' ? 30 : 100 }} />
       </ScrollView>
 
-      {/* Print Estimate & Staff Clearance sticky footer */}
-      <View style={styles.footerContainer}>
-        <View style={{ flexDirection: 'row', gap: 10 }}>
-          <TouchableOpacity 
-            style={[
-              styles.sellBtn, 
-              { 
-                flex: 1.2, 
-                backgroundColor: isCleared ? '#10b981' : Theme.colors.surface, 
-                borderWidth: 1.5, 
-                borderColor: isCleared ? '#10b981' : Theme.colors.border 
-              }
-            ]} 
-            onPress={toggleClearance}
-          >
-            {isCleared ? (
-              <CheckCircle2 size={18} color="#000" />
-            ) : (
-              <Circle size={18} color={Theme.colors.text.secondary} />
-            )}
-            <Text style={[styles.sellBtnText, { color: isCleared ? '#000' : Theme.colors.text.primary, fontSize: 13 }]}>
-              {isCleared ? 'Everything Clear ✓' : 'Tick as Clear'}
-            </Text>
-          </TouchableOpacity>
+      {/* Print Estimate & Staff Clearance sticky footer (hidden for Admin) */}
+      {role !== 'admin' && (
+        <View style={styles.footerContainer}>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <TouchableOpacity 
+              style={[
+                styles.sellBtn, 
+                { 
+                  flex: 1.2, 
+                  backgroundColor: isCleared ? '#10b981' : Theme.colors.surface, 
+                  borderWidth: 1.5, 
+                  borderColor: isCleared ? '#10b981' : Theme.colors.border 
+                }
+              ]} 
+              onPress={toggleClearance}
+            >
+              {isCleared ? (
+                <CheckCircle2 size={18} color="#000" />
+              ) : (
+                <Circle size={18} color={Theme.colors.text.secondary} />
+              )}
+              <Text style={[styles.sellBtnText, { color: isCleared ? '#000' : Theme.colors.text.primary, fontSize: 13 }]}>
+                {isCleared ? 'Everything Clear ✓' : 'Tick as Clear'}
+              </Text>
+            </TouchableOpacity>
 
-          <TouchableOpacity 
-            style={[styles.sellBtn, { flex: 1, backgroundColor: Theme.colors.primary }]} 
-            onPress={printEstimateWithoutSaving}
-          >
-            <Printer size={18} color={Theme.colors.text.black} />
-            <Text style={[styles.sellBtnText, { color: Theme.colors.text.black, fontSize: 13 }]}>Print Estimate</Text>
-          </TouchableOpacity>
+            <TouchableOpacity 
+              style={[styles.sellBtn, { flex: 1, backgroundColor: Theme.colors.primary }]} 
+              onPress={printEstimateWithoutSaving}
+            >
+              <Printer size={18} color={Theme.colors.text.black} />
+              <Text style={[styles.sellBtnText, { color: Theme.colors.text.black, fontSize: 13 }]}>Print Estimate</Text>
+            </TouchableOpacity>
+          </View>
         </View>
-      </View>
+      )}
 
       {/* Billing Sell Modal */}
       <Modal visible={showSellModal} transparent animationType="fade">
