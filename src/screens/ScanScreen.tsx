@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { StyleSheet, Text, View, TouchableOpacity, Alert, ActivityIndicator, Image, ScrollView, Platform, TextInput, Modal, Dimensions } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import { Scan, X, Package, Plus, Minus, Info, PlusCircle, Scale, Tag, Hash, FileText, Keyboard, IndianRupee, Calculator, Edit3, User, Clock, ShoppingBag, Gem, Edit2, Camera } from 'lucide-react-native';
+import { Scan, X, Package, Plus, Minus, Info, PlusCircle, Scale, Tag, Hash, FileText, Keyboard, IndianRupee, Calculator, Edit3, User, Clock, ShoppingBag, Gem, Edit2, Camera, CheckCircle2 } from 'lucide-react-native';
 import { supabase } from '../../supabase';
 import { useRole } from '../hooks/useRole';
 import { useJewelryCalc } from '../hooks/useJewelryCalc';
@@ -315,6 +315,44 @@ export default function ScanScreen({ onEstimation }: { onEstimation?: (item: any
   const { calculateEstimation } = useJewelryCalc();
 
   const [showManualInput, setShowManualInput] = useState(Platform.OS === 'web');
+
+  const handleMarkAsClear = async () => {
+    if (!itemFound) return;
+    try {
+      setLoading(true);
+      const userName = user?.full_name || user?.email?.split('@')[0] || user?.id || (role ? role.toUpperCase() : 'Staff');
+      const now = new Date().toISOString();
+
+      const { error: updateError } = await supabase
+        .from('items')
+        .update({
+          last_scanned_at: now,
+          last_scanned_by: userName,
+        })
+        .eq('id', itemFound.id);
+
+      if (updateError) throw updateError;
+
+      await supabase.from('transactions').insert([{
+        item_id: itemFound.id,
+        type: 'AUDIT',
+        quantity_changed: 1,
+        reason: `Physical check verified clear by ${userName} (${role}) via Scan`,
+      }]);
+
+      setItemFound({
+        ...itemFound,
+        last_scanned_at: now,
+        last_scanned_by: userName,
+      });
+
+      Alert.alert('Verified Clear ✅', `${itemFound.name || 'Item'} marked as verified clear by ${userName}`);
+    } catch (err: any) {
+      Alert.alert('Error', err.message || 'Failed to mark as verified');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (showSellModal) {
@@ -716,14 +754,22 @@ export default function ScanScreen({ onEstimation }: { onEstimation?: (item: any
                 </View>
 
                 <View style={styles.actionRow}>
+                  <TouchableOpacity 
+                    style={[styles.estimateBtn, { backgroundColor: '#10b981', flex: 1.1 }]}
+                    onPress={handleMarkAsClear}
+                  >
+                    <CheckCircle2 size={18} color="white" />
+                    <Text style={styles.doneBtnText}>Clear</Text>
+                  </TouchableOpacity>
+
                   {role === 'staff' ? (
                     <>
                       <TouchableOpacity 
-                        style={[styles.estimateBtn, { backgroundColor: Theme.colors.primary, flex: 1.5 }]}
+                        style={[styles.estimateBtn, { backgroundColor: Theme.colors.primary, flex: 1.3 }]}
                         onPress={() => setIsEditModalVisible(true)}
                       >
                         <Camera size={18} color={Theme.colors.text.black} />
-                        <Text style={[styles.doneBtnText, { color: Theme.colors.text.black }]}>Upload Photo</Text>
+                        <Text style={[styles.doneBtnText, { color: Theme.colors.text.black }]}>Photo</Text>
                       </TouchableOpacity>
 
                       <TouchableOpacity 

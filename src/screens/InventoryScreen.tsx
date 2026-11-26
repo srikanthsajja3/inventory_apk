@@ -15,6 +15,7 @@ import { Theme } from '../theme';
 import { SCREEN_WIDTH } from '../utils/scaling';
 import { useJewelryCalc } from '../hooks/useJewelryCalc';
 import { deleteImagesInBulk } from '../utils/images';
+import { CacheService } from '../services/cacheService';
 
 const styles = StyleSheet.create({
   container: {
@@ -563,7 +564,7 @@ const styles = StyleSheet.create({
   },
 });
 
-const FolderCard = React.memo(({ item, onNavigate, onShowOptions, selectionMode, isSelected, onSelect, viewMode, role, cardWidth, cardHeight }: any) => (
+const FolderCard = React.memo(({ item, onNavigate, onShowOptions, selectionMode, isSelected, onSelect, onLongPress, viewMode, role, cardWidth, cardHeight }: any) => (
   <TouchableOpacity 
     style={[
       viewMode === 'grid' 
@@ -572,34 +573,30 @@ const FolderCard = React.memo(({ item, onNavigate, onShowOptions, selectionMode,
       isSelected && styles.selectedCard
     ]} 
     onPress={() => selectionMode ? onSelect(item) : onNavigate(item)}
+    onLongPress={() => {
+      if (!selectionMode) {
+        onLongPress(item, 'folder');
+      } else {
+        onSelect(item);
+      }
+    }}
+    delayLongPress={250}
+    activeOpacity={0.7}
   >
     {selectionMode && (
       <View style={styles.selectionIndicator}>
-        {isSelected ? <CheckCircle2 size={20} color={Theme.colors.primary} fill={Theme.colors.surface} /> : <Circle size={20} color={Theme.colors.text.secondary} />}
+        {isSelected ? (
+          <CheckCircle2 size={22} color={Theme.colors.primary} fill="#D4AF37" />
+        ) : (
+          <Circle size={22} color="rgba(255,255,255,0.7)" fill="rgba(0,0,0,0.5)" />
+        )}
       </View>
     )}
     <View style={viewMode === 'grid' ? styles.folderIconGrid : styles.folderIcon}>
       {item.isVirtual ? (
         <QrCode size={viewMode === 'grid' ? 44 : 24} color={Theme.colors.primary} />
-      ) : (item.thumbnail_url || item.image_url) ? (
-        <>
-          <OptimizedImage 
-            url={item.thumbnail_url || item.image_url} 
-            fallbackUrl={item.thumbnail_url && item.image_url ? item.image_url : undefined}
-            width={cardWidth || 120} 
-            height={cardWidth || 120} 
-            shouldLoad={true}
-            resizeMode="cover"
-          />
-          <View style={styles.folderBadge}>
-            <Folder size={11} color="#FFFFFF" fill="#D4AF37" />
-            <Text style={styles.folderBadgeText}>FOLDER</Text>
-          </View>
-        </>
       ) : (
-        <View style={styles.folderEmptyIcon}>
-          <Folder size={viewMode === 'grid' ? 44 : 24} color={Theme.colors.primary} fill={Theme.colors.surface} />
-        </View>
+        <Folder size={viewMode === 'grid' ? 44 : 24} color={Theme.colors.primary} fill={Theme.colors.primary + '25'} />
       )}
     </View>
     <View style={viewMode === 'grid' ? styles.infoGrid : styles.info}>
@@ -617,8 +614,7 @@ const FolderCard = React.memo(({ item, onNavigate, onShowOptions, selectionMode,
   </TouchableOpacity>
 ), (prevProps, nextProps) => {
   return prevProps.item.id === nextProps.item.id &&
-         prevProps.item.thumbnail_url === nextProps.item.thumbnail_url &&
-         prevProps.item.image_url === nextProps.item.image_url &&
+         prevProps.item.name === nextProps.item.name &&
          prevProps.isSelected === nextProps.isSelected &&
          prevProps.selectionMode === nextProps.selectionMode &&
          prevProps.viewMode === nextProps.viewMode &&
@@ -626,7 +622,7 @@ const FolderCard = React.memo(({ item, onNavigate, onShowOptions, selectionMode,
          prevProps.cardHeight === nextProps.cardHeight;
 });
 
-const ItemCard = React.memo(({ item, onShowOptions, onPress, selectionMode, isSelected, onSelect, viewMode, role, shouldLoad, cardWidth, cardHeight }: any) => (
+const ItemCard = React.memo(({ item, onShowOptions, onPress, selectionMode, isSelected, onSelect, onLongPress, viewMode, role, shouldLoad, cardWidth, cardHeight }: any) => (
   <TouchableOpacity 
     style={[
       viewMode === 'grid' 
@@ -635,10 +631,23 @@ const ItemCard = React.memo(({ item, onShowOptions, onPress, selectionMode, isSe
       isSelected && styles.selectedCard
     ]} 
     onPress={() => selectionMode ? onSelect(item) : onPress(item)}
+    onLongPress={() => {
+      if (!selectionMode) {
+        onLongPress(item, 'item');
+      } else {
+        onSelect(item);
+      }
+    }}
+    delayLongPress={250}
+    activeOpacity={0.7}
   >
     {selectionMode && (
       <View style={styles.selectionIndicator}>
-        {isSelected ? <CheckCircle2 size={20} color={Theme.colors.primary} fill={Theme.colors.surface} /> : <Circle size={20} color={Theme.colors.text.secondary} />}
+        {isSelected ? (
+          <CheckCircle2 size={22} color={Theme.colors.primary} fill="#D4AF37" />
+        ) : (
+          <Circle size={22} color="rgba(255,255,255,0.7)" fill="rgba(0,0,0,0.5)" />
+        )}
       </View>
     )}
     <View style={viewMode === 'grid' ? styles.itemIconGrid : styles.itemIcon}>
@@ -664,10 +673,23 @@ const ItemCard = React.memo(({ item, onShowOptions, onPress, selectionMode, isSe
           <Text style={styles.itemSku}>{item.sku || 'No SKU'}</Text>
           {item.purity && <Text style={styles.metaDivider}>•</Text>}
           {item.purity && <Text style={styles.itemPurity}>{item.purity}</Text>}
+          {item.location && <Text style={styles.metaDivider}>•</Text>}
+          <Text style={[styles.itemSku, item.location?.includes('Approval') ? { color: '#38bdf8', fontWeight: '800' } : (item.location?.includes('ORDER') || item.location?.includes('Order')) ? { color: '#f59e0b', fontWeight: '800' } : null]}>
+            {item.location || 'N/A'}
+          </Text>
         </View>
       ) : (
-        <Text style={item.sku ? styles.itemSku : {display: 'none'}} numberOfLines={1}>{item.sku}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+          <Text style={item.sku ? styles.itemSku : {display: 'none'}} numberOfLines={1}>{item.sku}</Text>
+          {item.location?.includes('Approval') && <Text style={{ fontSize: 8, color: '#38bdf8', fontWeight: '800' }}>APPROVAL</Text>}
+          {(item.location?.includes('ORDER') || item.location?.includes('Order')) && <Text style={{ fontSize: 8, color: '#f59e0b', fontWeight: '800' }}>ORDER</Text>}
+        </View>
       )}
+      {item.description ? (
+        <Text style={{ fontSize: 9, color: item.location?.includes('Approval') ? '#38bdf8' : (item.location?.includes('ORDER') || item.location?.includes('Order')) ? '#f59e0b' : Theme.colors.text.muted, fontWeight: '700', marginTop: 1 }} numberOfLines={1}>
+          👤 {item.description}
+        </Text>
+      ) : null}
     </View>
     
     {viewMode !== 'grid' && !selectionMode && (
@@ -819,9 +841,18 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
 
   const fetchAllCategories = React.useCallback(async () => {
     try {
+      // 1. Instant load from local storage
+      const cached = await CacheService.getCategories();
+      if (cached && cached.length > 0) {
+        setAllCategories(cached);
+      }
+      // 2. Fetch fresh from Supabase in background
       const { data, error } = await supabase.from('categories').select('*');
       if (error) throw error;
-      setAllCategories(data || []);
+      if (data) {
+        setAllCategories(data);
+        CacheService.setCategories(data);
+      }
     } catch (error) {
       console.error('Error fetching categories:', error);
     }
@@ -924,6 +955,12 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
 
   const fetchLocations = React.useCallback(async () => {
     try {
+      // 1. Instant load from local storage
+      const cached = await CacheService.getLocations();
+      if (cached && cached.length > 0) {
+        setLocations(cached);
+      }
+      // 2. Fetch fresh in background
       const { data, error } = await supabase
         .from('items')
         .select('location')
@@ -932,21 +969,43 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
       if (error) throw error;
 
       const uniqueLocations = Array.from(new Set(data.map(i => i.location).filter(Boolean) as string[])).sort();
-      setLocations(['All Locations', ...uniqueLocations]);
+      const locList = ['All Locations', ...uniqueLocations];
+      setLocations(locList);
+      CacheService.setLocations(locList);
     } catch (error) {
       console.error('Error fetching locations:', error);
     }
   }, []);
 
-  const fetchContents = React.useCallback(async () => {
+  const fetchContents = React.useCallback(async (skipCache = false) => {
     if (isFetching.current) return;
     try {
       isFetching.current = true;
-      setLoading(true);
-      setItemsPage(0);
-      setHasMoreItems(true);
       const parentId = currentFolder ? currentFolder.id : null;
       const isVirtual = parentId === 'virtual-exhibition';
+
+      // 1. FAST PATH: Instant display from local storage
+      if (!skipCache && !isVirtual && selectedLocation === 'All Locations') {
+        const [cachedItems, cachedFolders, cachedStats] = await Promise.all([
+          CacheService.getFolderItems(parentId),
+          parentId ? Promise.resolve(null) : CacheService.getCategories(),
+          CacheService.getFolderStats(parentId),
+        ]);
+
+        if (cachedItems && cachedItems.length > 0) {
+          setItems(cachedItems);
+          if (cachedStats) setStatsItems(cachedStats);
+          if (cachedFolders) setFolders(cachedFolders);
+          setLoading(false); // Screen appears immediately
+        } else {
+          setLoading(true);
+        }
+      } else {
+        setLoading(true);
+      }
+
+      setItemsPage(0);
+      setHasMoreItems(true);
       
       const [settingsRes, catRes] = await Promise.all([
         supabase.from('master_rates').select('*'),
@@ -1005,64 +1064,7 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
       }
 
       const rawFolders = catRes.data || [];
-      const catIds = rawFolders.map((c: any) => c.id).filter((id: string) => id !== 'virtual-exhibition');
-      
-      const folderThumbnails: Record<string, string> = {};
-      if (catIds.length > 0) {
-        try {
-          // 1. Direct items with photos in these categories
-          const { data: directItems } = await supabase
-            .from('items')
-            .select('category_id, thumbnail_url, image_url')
-            .in('category_id', catIds)
-            .or('thumbnail_url.not.is.null,image_url.not.is.null')
-            .limit(200);
-
-          (directItems || []).forEach((item: any) => {
-            if (!folderThumbnails[item.category_id]) {
-              folderThumbnails[item.category_id] = item.thumbnail_url || item.image_url;
-            }
-          });
-
-          // 2. For root folders with subcategories (e.g. DIAMOND, GOLD), find items inside their subcategories
-          const missingCatIds = catIds.filter((id: string) => !folderThumbnails[id]);
-          if (missingCatIds.length > 0 && allCategories.length > 0) {
-            const subToParentMap: Record<string, string> = {};
-            const allSubIds: string[] = [];
-
-            missingCatIds.forEach((pid: string) => {
-              const subs = allCategories.filter((c: any) => c.parent_id === pid).map((c: any) => c.id);
-              subs.forEach((sid: string) => {
-                subToParentMap[sid] = pid;
-                allSubIds.push(sid);
-              });
-            });
-
-            if (allSubIds.length > 0) {
-              const { data: subItems } = await supabase
-                .from('items')
-                .select('category_id, thumbnail_url, image_url')
-                .in('category_id', allSubIds)
-                .or('thumbnail_url.not.is.null,image_url.not.is.null')
-                .limit(200);
-
-              (subItems || []).forEach((item: any) => {
-                const pid = subToParentMap[item.category_id];
-                if (pid && !folderThumbnails[pid]) {
-                  folderThumbnails[pid] = item.thumbnail_url || item.image_url;
-                }
-              });
-            }
-          }
-        } catch (thumbErr) {
-          console.warn('Folder thumbnails fetch error:', thumbErr);
-        }
-      }
-
-      const combinedFolders: any[] = rawFolders.map((f: any) => ({
-        ...f,
-        thumbnail_url: folderThumbnails[f.id] || null,
-      }));
+      const combinedFolders: any[] = rawFolders.map((f: any) => ({ ...f }));
       if (!parentId) combinedFolders.unshift(EXHIBITION_FOLDER);
       setFolders(combinedFolders);
 
@@ -1112,6 +1114,15 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
       setStatsItems(filteredStatsItems);
       setItems(filteredPageItems);
       setHasMoreItems((itemsRes.data || []).length === PAGE_SIZE);
+
+      // Save to local cache for instant future loads
+      if (!isVirtual && selectedLocation === 'All Locations') {
+        CacheService.setFolderItems(parentId, filteredPageItems);
+        CacheService.setFolderStats(parentId, filteredStatsItems);
+        if (!parentId) {
+          CacheService.setCategories(combinedFolders);
+        }
+      }
     } catch (error: any) { 
       console.error('Fetch Error:', error.message || error); 
     } finally { 
@@ -1366,10 +1377,27 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
     }
   }, [currentFolder, fetchContents]);
 
+  const cancelSelection = React.useCallback(() => {
+    setSelectedIds(new Set());
+    setSelectionMode(false);
+  }, []);
+
   const toggleSelectionMode = React.useCallback(() => {
-    if (selectionMode) setSelectedIds(new Set());
-    setSelectionMode(prev => !prev);
-  }, [selectionMode]);
+    if (selectionMode) {
+      cancelSelection();
+    } else {
+      setSelectionMode(true);
+    }
+  }, [selectionMode, cancelSelection]);
+
+  const handleLongPress = React.useCallback((item: any, type: 'item' | 'folder') => {
+    setSelectionMode(true);
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      next.add(item.id);
+      return next;
+    });
+  }, []);
 
   const toggleSelect = React.useCallback((item: any) => {
     setSelectedIds(prev => {
@@ -1380,7 +1408,17 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
     });
   }, []);
 
-  const getSelectedItems = () => [...folders, ...items].filter(i => selectedIds.has(i.id));
+  const getSelectedItems = React.useCallback(() => {
+    const allFoundItems: any[] = [...folders, ...items];
+    if (globalSearchResults && globalSearchResults.length > 0) {
+      globalSearchResults.forEach((group: any) => {
+        if (group.items) allFoundItems.push(...group.items);
+      });
+    }
+    const map = new Map<string, any>();
+    allFoundItems.forEach(i => map.set(i.id, i));
+    return Array.from(map.values()).filter(i => selectedIds.has(i.id));
+  }, [folders, items, globalSearchResults, selectedIds]);
 
   const stats = React.useMemo(() => {
     if (!statsItems || statsItems.length === 0) return { folders: folders.length, items: 0, totalValue: 0 };
@@ -1587,32 +1625,22 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
   // Uniform card height for both folders and items
   const cardHeight = cardWidth ? Math.round(cardWidth + 54) : undefined;
 
-  const selectedIdsRef = React.useRef(selectedIds);
-  const selectionModeRef = React.useRef(selectionMode);
-  const viewModeRef = React.useRef(viewMode);
-  const roleRef = React.useRef(role);
-
-  React.useEffect(() => {
-    selectedIdsRef.current = selectedIds;
-    selectionModeRef.current = selectionMode;
-    viewModeRef.current = viewMode;
-    roleRef.current = role;
-  }, [selectedIds, selectionMode, viewMode, role]);
-
   const renderItem = React.useCallback(({ item }: any) => {
     if (!item) return null;
     const isFolder = (item.sku === undefined && item.barcode === undefined);
-    const isSelected = selectedIdsRef.current.has(item.id);
+    const isSelected = selectedIds.has(item.id);
+
     return isFolder ? (
       <FolderCard 
         item={item} 
         onNavigate={navigateToFolder} 
         onShowOptions={handleShowOptions} 
-        selectionMode={selectionModeRef.current} 
+        selectionMode={selectionMode} 
         isSelected={isSelected} 
         onSelect={toggleSelect} 
-        viewMode={viewModeRef.current} 
-        role={roleRef.current} 
+        onLongPress={handleLongPress}
+        viewMode={viewMode} 
+        role={role} 
         cardWidth={cardWidth}
         cardHeight={cardHeight}
       />
@@ -1621,17 +1649,31 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
         item={item} 
         onShowOptions={handleShowOptions} 
         onPress={showDetails} 
-        selectionMode={selectionModeRef.current} 
+        selectionMode={selectionMode} 
         isSelected={isSelected} 
         onSelect={toggleSelect} 
-        viewMode={viewModeRef.current} 
-        role={roleRef.current} 
-        shouldLoad={item.thumbnail_url ? true : activeIdsRef.current.has(item.id)}
+        onLongPress={handleLongPress}
+        viewMode={viewMode} 
+        role={role} 
+        shouldLoad={item.thumbnail_url ? true : activeIds.has(item.id)}
         cardWidth={cardWidth}
         cardHeight={cardHeight}
       />
     );
-  }, [navigateToFolder, handleShowOptions, toggleSelect, showDetails, cardWidth, cardHeight]);
+  }, [
+    navigateToFolder, 
+    handleShowOptions, 
+    showDetails, 
+    toggleSelect, 
+    handleLongPress, 
+    selectedIds, 
+    selectionMode, 
+    viewMode, 
+    role, 
+    activeIds, 
+    cardWidth, 
+    cardHeight
+  ]);
 
   const combinedData = React.useMemo(() => [...folders, ...filteredItemsList], [folders, filteredItemsList]);
 
@@ -1669,7 +1711,7 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
           )}
           <TouchableOpacity onPress={() => setViewMode(viewMode === 'grid' ? 'list' : 'grid')} style={styles.refreshButton}>{viewMode === 'grid' ? <List size={20} color={Theme.colors.text.primary} /> : <LayoutGrid size={20} color={Theme.colors.text.primary} />}</TouchableOpacity>
           <TouchableOpacity onPress={toggleSelectionMode} style={[styles.refreshButton, selectionMode && styles.activeSelectionBtn]}><CheckSquare size={20} color={selectionMode ? Theme.colors.text.black : Theme.colors.text.primary} /></TouchableOpacity>
-          <TouchableOpacity onPress={fetchContents} style={styles.refreshButton}><RefreshCcw size={20} color={Theme.colors.text.primary} /></TouchableOpacity>
+          <TouchableOpacity onPress={() => fetchContents(true)} style={styles.refreshButton}><RefreshCcw size={20} color={Theme.colors.text.primary} /></TouchableOpacity>
           {(role === 'admin' || role === 'inventory') && <TouchableOpacity style={styles.addButton} onPress={openAddModal}><Plus size={24} color={Theme.colors.text.black} /></TouchableOpacity>}
         </View>
       </View>
@@ -1697,7 +1739,7 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
           <View style={styles.selectionActions}>
             <TouchableOpacity style={styles.selectionActionBtn} onPress={() => { const moveItems = getSelectedItems().map(i => ({ id: i.id, name: i.name, type: (i.sku !== undefined || i.barcode !== undefined) ? 'item' : 'folder' })); setItemsToMove(moveItems as any); setMoveModalVisible(true); }}><Move size={18} color={Theme.colors.primary} /><Text style={styles.selectionActionText}>Move</Text></TouchableOpacity>
             <TouchableOpacity style={[styles.selectionActionBtn, { backgroundColor: Theme.colors.status.error + '20' }]} onPress={handleBulkDelete}><Trash2 size={18} color={Theme.colors.status.error} /><Text style={[styles.selectionActionText, { color: Theme.colors.status.error }]}>Delete</Text></TouchableOpacity>
-            <TouchableOpacity style={styles.selectionCancelBtn} onPress={toggleSelectionMode}><Text style={styles.selectionCancelText}>Cancel</Text></TouchableOpacity>
+            <TouchableOpacity style={styles.selectionCancelBtn} onPress={cancelSelection}><Text style={styles.selectionCancelText}>Cancel</Text></TouchableOpacity>
           </View>
         </View>
       )}
@@ -1730,6 +1772,7 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
                           selectionMode={selectionMode} 
                           isSelected={selectedIds.has(item.id)} 
                           onSelect={toggleSelect} 
+                          onLongPress={handleLongPress}
                           viewMode={viewMode} 
                           role={role} 
                           shouldLoad={true} // Global search is small enough to load immediately
@@ -1770,7 +1813,7 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
           numColumns={numColumns}
           columnWrapperStyle={viewMode === 'grid' ? [styles.columnWrapper, { justifyContent: 'flex-start' }] : undefined}
           data={combinedData}
-          extraData={[selectedIds, selectionMode, viewMode, activeIds, cardWidth, cardHeight]}
+          extraData={`${selectedIds.size}_${selectionMode}_${viewMode}_${cardWidth}`}
           initialNumToRender={6}
           maxToRenderPerBatch={20}
           windowSize={5}
@@ -1805,8 +1848,26 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
       </Modal>
 
       <ItemFolderModal isVisible={isModalVisible} onClose={closeEditModal} onSave={fetchContents} currentFolderId={currentFolder ? currentFolder.id : null} initialData={editingItem} />
-      <ItemDetailsModal isVisible={isDetailsVisible} onClose={closeDetails} item={selectedItem} onEdit={openEditModal} onEstimate={(item) => { closeDetails(); onEstimation(item); }} />
-      <MoveModal isVisible={moveModalVisible} onClose={() => setMoveModalVisible(false)} onMove={fetchContents} itemsToMove={itemsToMove} />
+      <ItemDetailsModal 
+        isVisible={isDetailsVisible} 
+        onClose={closeDetails} 
+        item={selectedItem} 
+        onEdit={openEditModal} 
+        onMove={(item) => {
+          closeDetails();
+          openMoveModal(item, 'item');
+        }}
+        onEstimate={(item) => { closeDetails(); onEstimation(item); }} 
+      />
+      <MoveModal 
+        isVisible={moveModalVisible} 
+        onClose={() => setMoveModalVisible(false)} 
+        onMove={() => {
+          CacheService.clearInventoryCache();
+          fetchContents(true);
+        }} 
+        itemsToMove={itemsToMove} 
+      />
       <AutoOrganizeModal isVisible={autoOrganizeVisible} onClose={() => setAutoOrganizeVisible(false)} onComplete={fetchContents} />
       <BatchThumbnailCropperModal isVisible={batchCropperVisible} onClose={() => setBatchCropperVisible(false)} onRefreshInventory={fetchContents} />
 

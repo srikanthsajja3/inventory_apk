@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, View, Text, Modal, TouchableOpacity, ScrollView, Image, Platform, ActivityIndicator, Alert, TextInput, useWindowDimensions } from 'react-native';
-import { X, Package, Hash, Tag, MapPin, Calendar, Scale, Ruler, FileText, IndianRupee, User, Clock, History, Calculator, Edit2, ShoppingBag, Gem, ArrowDownLeft, ArrowUpRight, Shield, ChevronDown } from 'lucide-react-native';
+import { X, Package, Hash, Tag, MapPin, Calendar, Scale, Ruler, FileText, IndianRupee, User, Clock, History, Calculator, Edit2, Move, ShoppingBag, Gem, ArrowDownLeft, ArrowUpRight, Shield, ChevronDown } from 'lucide-react-native';
 import { supabase } from '../../supabase';
 import { useRole } from '../hooks/useRole';
 import { Theme } from '../theme';
@@ -788,9 +788,10 @@ interface ItemDetailsModalProps {
   item: any;
   onEdit: (item: any) => void;
   onEstimate?: (item: any) => void;
+  onMove?: (item: any) => void;
 }
 
-export default function ItemDetailsModal({ isVisible, onClose, item, onEdit, onEstimate }: ItemDetailsModalProps) {
+export default function ItemDetailsModal({ isVisible, onClose, item, onEdit, onEstimate, onMove }: ItemDetailsModalProps) {
   const { width: windowWidth } = useWindowDimensions();
   const imageWidth = windowWidth;
   const [logs, setLogs] = useState<any[]>([]);
@@ -1318,6 +1319,18 @@ export default function ItemDetailsModal({ isVisible, onClose, item, onEdit, onE
                   <Calculator size={20} color={Theme.colors.text.black} />
                   <Text style={styles.buttonText}>Estimate</Text>
                 </TouchableOpacity>
+
+                {onMove && (
+                  <TouchableOpacity 
+                    style={[styles.footerButton, { backgroundColor: Theme.colors.surface, borderWidth: 1.5, borderColor: Theme.colors.primary, flex: 0.5 }]} 
+                    onPress={() => {
+                      onClose();
+                      onMove(item);
+                    }}
+                  >
+                    <Move size={18} color={Theme.colors.primary} />
+                  </TouchableOpacity>
+                )}
 
                 <TouchableOpacity 
                   style={[styles.footerButton, styles.editButton, { flex: 0.5 }]} 

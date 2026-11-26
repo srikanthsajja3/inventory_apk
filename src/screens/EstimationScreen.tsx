@@ -2,9 +2,10 @@ import * as React from 'react';
 import { useState, useEffect } from 'react';
 import { StyleSheet, View, Text, TouchableOpacity, ActivityIndicator, Alert, Platform, TextInput, Modal, FlatList, useWindowDimensions, KeyboardAvoidingView, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { X, IndianRupee, RefreshCw, ChevronDown, Plus, Trash2, Calculator as CalcIcon, TrendingUp, TrendingDown, DollarSign, ShoppingBag, Printer, Share2, CheckCircle2, User, Lock, Unlock, EyeOff, ChevronUp, ArrowLeft, ShieldCheck } from 'lucide-react-native';
+import { X, IndianRupee, RefreshCw, ChevronDown, Plus, Trash2, Calculator as CalcIcon, TrendingUp, TrendingDown, DollarSign, ShoppingBag, Printer, Share2, CheckCircle2, User, Lock, Unlock, EyeOff, ChevronUp, ArrowLeft, ShieldCheck, Check, Circle } from 'lucide-react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../../supabase';
 import { useRole } from '../hooks/useRole';
 import { Theme } from '../theme';
@@ -14,7 +15,7 @@ interface MasterRate { key: string; value: number; }
 interface StoneMaster { id: string; name: string; category: string; rate: number; }
 interface DynamicStone { id: string; label: string; weight: string; pcs: string; rate: string; category: string; isManualRate?: boolean; }
 
-const num = (val: string | number) => parseFloat(String(val)) || 0;
+const num = (val: string | number) => parseFloat(String(val || 0).replace(/,/g, '')) || 0;
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: Theme.colors.background },
@@ -292,6 +293,31 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     color: Theme.colors.text.primary,
   },
+  clearanceTickBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: Theme.radius.sm,
+    borderWidth: 1.5,
+  },
+  clearanceTickBadgeActive: {
+    backgroundColor: '#05966915',
+    borderColor: '#10b981',
+  },
+  clearanceTickBadgeInactive: {
+    backgroundColor: Theme.colors.muted,
+    borderColor: Theme.colors.border,
+  },
+  clearanceTickText: {
+    fontSize: Theme.typography.size.xs,
+    fontWeight: '800',
+    color: Theme.colors.text.secondary,
+  },
+  clearanceTickTextActive: {
+    color: '#10b981',
+  },
 });
 
 const renameStone = (name: string) => (name || '').trim();
@@ -319,7 +345,7 @@ const calculateDynamicStoneRate = (
 
 
 
-const SpreadsheetRow = ({ label, subLabel, weight, rate, amount, onWeightChange, onRateChange, editable = true, bg, labelColor, isHeader = false, isTablet, showSubInput, subValue, onSubValueChange, showPcsColumn = false, onTogglePcsColumn, pcs, onPcsChange }: any) => {
+const SpreadsheetRow = ({ label, subLabel, weight, rate, amount, onWeightChange, onRateChange, onAmountChange, editable = true, bg, labelColor, isHeader = false, isTablet, showSubInput, subValue, onSubValueChange, showPcsColumn = false, onTogglePcsColumn, pcs, onPcsChange }: any) => {
   const fontSize = isTablet ? 15 : 10;
   const headerFontSize = isTablet ? 12 : 9;
   const rowHeight = isHeader 
@@ -451,9 +477,21 @@ const SpreadsheetRow = ({ label, subLabel, weight, rate, amount, onWeightChange,
       </View>
 
       <View style={[styles.ssCell, { flex: showPcsColumn ? 1.4 : 1.5, borderLeftWidth: 1, borderLeftColor: Theme.colors.border }]}>
-        <Text style={[styles.ssText, { textAlign: 'right', fontWeight: '800', fontSize: fontSize, color: Theme.colors.text.primary }]} numberOfLines={1}>
-          {amount}
-        </Text>
+        {editable && onAmountChange ? (
+          <TextInput 
+            style={[styles.ssInput, { fontSize: fontSize, width: '100%', textAlign: 'right', fontWeight: '800', color: Theme.colors.text.primary }]} 
+            value={String(amount !== undefined && amount !== null ? amount : '')} 
+            onChangeText={onAmountChange} 
+            keyboardType="numeric" 
+            placeholder="0"
+            placeholderTextColor={Theme.colors.text.muted}
+            selectTextOnFocus
+          />
+        ) : (
+          <Text style={[styles.ssText, { textAlign: 'right', fontWeight: '800', fontSize: fontSize, color: Theme.colors.text.primary }]} numberOfLines={1}>
+            {amount}
+          </Text>
+        )}
       </View>
     </View>
   );
@@ -462,27 +500,154 @@ const SpreadsheetRow = ({ label, subLabel, weight, rate, amount, onWeightChange,
 export default function EstimationScreen({ route, navigation }: any) {
   const { item } = route.params;
   const { width } = useWindowDimensions();
-  const { role } = useRole();
+  const { role, user } = useRole();
   const isTablet = width > 768;
   const [loading, setLoading] = useState(true);
   const [stoneMaster, setStoneMaster] = useState<StoneMaster[]>([]);
   const [goldRate, setGoldRate] = useState(0);
   const [rateMap, setRateMap] = useState<any>({});
   const [showPcsColumn, setShowPcsColumn] = useState(false);
+  const [isCleared, setIsCleared] = useState(false);
+  const [clearedBy, setClearedBy] = useState('');
+  const [clearedAt, setClearedAt] = useState('');
+  const [clearanceLoading, setClearanceLoading] = useState(false);
+
+  useEffect(() => {
+    const checkInitialClearance = async () => {
+      if (!item?.id) return;
+      try {
+        const todayStr = new Date().toISOString().split('T')[0];
+        const storageKey = `@estimation_clear_${item.id}_${todayStr}`;
+        const saved = await AsyncStorage.getItem(storageKey);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          setIsCleared(true);
+          setClearedBy(parsed.clearedBy || 'Staff');
+          setClearedAt(parsed.clearedAt || '');
+          return;
+        }
+
+        if (item.last_scanned_at) {
+          const scannedDate = item.last_scanned_at.split('T')[0];
+          if (scannedDate === todayStr) {
+            setIsCleared(true);
+            setClearedBy(item.last_scanned_by || 'Staff');
+            setClearedAt(item.last_scanned_at);
+          }
+        }
+      } catch (e) {
+        console.warn('Clearance check error:', e);
+      }
+    };
+
+    checkInitialClearance();
+  }, [item?.id, item?.last_scanned_at, item?.last_scanned_by]);
+
+  const toggleClearance = async () => {
+    if (!item?.id) return;
+    const nextState = !isCleared;
+    const todayStr = new Date().toISOString().split('T')[0];
+    const storageKey = `@estimation_clear_${item.id}_${todayStr}`;
+    const userName = user?.full_name || user?.email?.split('@')[0] || user?.id || (role ? role.toUpperCase() : 'Staff');
+    const now = new Date().toISOString();
+
+    setClearanceLoading(true);
+    setIsCleared(nextState);
+
+    if (nextState) {
+      setClearedBy(userName);
+      setClearedAt(now);
+      try {
+        await AsyncStorage.setItem(storageKey, JSON.stringify({ clearedBy: userName, clearedAt: now }));
+        await supabase
+          .from('items')
+          .update({
+            last_scanned_at: now,
+            last_scanned_by: userName,
+          })
+          .eq('id', item.id);
+
+        await supabase.from('transactions').insert([
+          {
+            item_id: item.id,
+            type: 'AUDIT',
+            quantity_changed: 1,
+            reason: `Estimation check: everything verified clear by ${userName} (${role})`,
+          },
+        ]);
+      } catch (e: any) {
+        console.warn('Failed to sync clearance to DB:', e.message);
+      } finally {
+        setClearanceLoading(false);
+      }
+    } else {
+      setClearedBy('');
+      setClearedAt('');
+      try {
+        await AsyncStorage.removeItem(storageKey);
+      } catch (e) {
+        console.warn('Failed to remove clearance cache:', e);
+      } finally {
+        setClearanceLoading(false);
+      }
+    }
+  };
+
+  const computeDefaultLaborForNetWt = (weightNum: number, currentRateMap: any = rateMap, productName: string = (item.name || '')) => {
+    const isD = productName.trim().toUpperCase().startsWith('D');
+    const isG = productName.trim().toUpperCase().startsWith('G');
+    const t1Limit = num(currentRateMap?.special_d_tier1_weight || 5.2);
+    const t1Labor = num(currentRateMap?.special_d_tier1_labor || 10000);
+    const t2Limit = num(currentRateMap?.special_d_tier2_weight || 8.0);
+    const t2Labor = num(currentRateMap?.special_d_tier2_labor || 12000);
+    const defaultRate = num(isD ? (currentRateMap?.default_labor_diamond || 1200) : (currentRateMap?.default_labor_regular || 550));
+
+    if (isD) {
+      if (weightNum <= t1Limit && weightNum > 0) {
+        return { 
+          laborAmt: String(t1Labor), 
+          laborRate: weightNum > 0 ? String(Math.round(t1Labor / weightNum)) : String(t1Labor) 
+        };
+      } else if (weightNum <= t2Limit && weightNum > t1Limit) {
+        return { 
+          laborAmt: String(t2Labor), 
+          laborRate: weightNum > 0 ? String(Math.round(t2Labor / weightNum)) : String(t2Labor) 
+        };
+      }
+    } else if (isG) {
+      if (weightNum < 5 && weightNum > 0) {
+        return { 
+          laborAmt: '4000', 
+          laborRate: weightNum > 0 ? String(Math.round(4000 / weightNum)) : '4000' 
+        };
+      } else if (weightNum >= 5 && weightNum <= 8) {
+        return { 
+          laborAmt: '8000', 
+          laborRate: weightNum > 0 ? String(Math.round(8000 / weightNum)) : '8000' 
+        };
+      }
+    }
+
+    const calculatedAmt = Math.round(weightNum * defaultRate);
+    return { 
+      laborAmt: String(calculatedAmt), 
+      laborRate: String(defaultRate) 
+    };
+  };
 
   const getInitialCalcData = (currentRateMap: any) => {
-    const isDiamond = item.name && item.name.trim().toUpperCase().startsWith('D');
-    const defaultLabor = isDiamond 
-      ? (currentRateMap.default_labor_diamond || '1200') 
-      : (currentRateMap.default_labor_regular || '550');
+    const netWt = num(item.net_wt || 0);
+    const initialLabor = computeDefaultLaborForNetWt(netWt, currentRateMap, item.name || '');
       
     return {
       gross_wt: String(item.gross_wt || 0),
       net_wt: String(item.net_wt || 0), 
-      cert_rate: String(currentRateMap.cert_rate_per_ct || '950'),
-      making_gold_rate: String(defaultLabor),
-      wastage_pct: String(item.wastage || currentRateMap.default_wastage_pct || '22'),
-      tax_pct: String(currentRateMap.tax_gst_pct || '3'),
+      cert_rate: String(currentRateMap?.cert_rate_per_ct || '950'),
+      making_gold_rate: initialLabor.laborRate,
+      labor_amt: initialLabor.laborAmt,
+      is_custom_labor: false,
+      wastage_pct: String(item.wastage || currentRateMap?.default_wastage_pct || '22'),
+      tax_pct: String(currentRateMap?.tax_gst_pct || '3'),
       purity: item.purity || '18KT',
       name: item.name || 'Product',
       prc_amount: (() => {
@@ -1209,27 +1374,25 @@ Billed By: ${soldBy}
   const t2Limit = num(rateMap.special_d_tier2_weight || 8.0);
   const t2Labor = num(rateMap.special_d_tier2_labor || 12000);
 
-  let makingGoldAmt = netWtFromDb * num(calcData.making_gold_rate);
-  let isSpecialD = false;
-  let isSpecialG = false;
+  let defaultTierLabor = netWtFromDb * num(calcData.making_gold_rate);
 
   if (isDProduct) {
     if (netWtFromDb <= t1Limit && netWtFromDb > 0) {
-      makingGoldAmt = t1Labor;
-      isSpecialD = true;
-    } else if (netWtFromDb < t2Limit && netWtFromDb > t1Limit) {
-      makingGoldAmt = t2Labor;
-      isSpecialD = true;
+      defaultTierLabor = t1Labor;
+    } else if (netWtFromDb <= t2Limit && netWtFromDb > t1Limit) {
+      defaultTierLabor = t2Labor;
     }
   } else if (isGProduct) {
     if (netWtFromDb < 5 && netWtFromDb > 0) {
-      makingGoldAmt = 4000;
-      isSpecialG = true;
+      defaultTierLabor = 4000;
     } else if (netWtFromDb >= 5 && netWtFromDb <= 8) {
-      makingGoldAmt = 8000;
-      isSpecialG = true;
+      defaultTierLabor = 8000;
     }
   }
+
+  const makingGoldAmt = calcData.labor_amt !== undefined
+    ? (calcData.labor_amt === '' ? 0 : num(calcData.labor_amt))
+    : defaultTierLabor;
 
   const billingWt = netWtFromDb * (1 + (num(calcData.wastage_pct) / 100));
   const goldValue = billingWt * goldRate;
@@ -1408,10 +1571,31 @@ Billed By: ${soldBy}
         <View style={[styles.infoWrapper, isTablet && styles.infoWrapperTablet]}>
           <View style={[styles.infoCard, isTablet && { flex: 1, marginBottom: 0 }]}>
             <View style={styles.infoRow}>
-              <View style={styles.skuBadge}><Text style={styles.skuText}>SKU: {item.sku || 'NEW'}</Text></View>
-              <TouchableOpacity style={styles.purityBadge} onPress={() => setCalcData({...calcData, purity: calcData.purity === '18KT' ? '22KT' : '18KT'})}>
-                <Text style={styles.purityText}>{calcData.purity}</Text>
-                <ChevronDown size={10} color={Theme.colors.primary} />
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <View style={styles.skuBadge}><Text style={styles.skuText}>SKU: {item.sku || 'NEW'}</Text></View>
+                <TouchableOpacity style={styles.purityBadge} onPress={() => setCalcData({...calcData, purity: calcData.purity === '18KT' ? '22KT' : '18KT'})}>
+                  <Text style={styles.purityText}>{calcData.purity}</Text>
+                  <ChevronDown size={10} color={Theme.colors.primary} />
+                </TouchableOpacity>
+              </View>
+
+              <TouchableOpacity 
+                style={[
+                  styles.clearanceTickBadge, 
+                  isCleared ? styles.clearanceTickBadgeActive : styles.clearanceTickBadgeInactive
+                ]} 
+                onPress={toggleClearance}
+                activeOpacity={0.7}
+                accessibilityLabel="Staff Clearance Tick"
+              >
+                {isCleared ? (
+                  <CheckCircle2 size={16} color="#10b981" />
+                ) : (
+                  <Circle size={16} color={Theme.colors.text.muted} />
+                )}
+                <Text style={[styles.clearanceTickText, isCleared && styles.clearanceTickTextActive]}>
+                  {isCleared ? 'Everything Clear ✓' : 'Clear?'}
+                </Text>
               </TouchableOpacity>
             </View>
             <Text style={[styles.itemName, { fontSize: isTablet ? 22 : 16 }]} numberOfLines={1}>{calcData.name}</Text>
@@ -1434,7 +1618,24 @@ Billed By: ${soldBy}
             weight={calcData.net_wt} 
             rate={goldRate} 
             amount={formatNum(goldValue)} 
-            onWeightChange={(v: any) => setCalcData({...calcData, net_wt: v})}
+            onWeightChange={(v: any) => {
+              const newNetWt = num(v);
+              if (!calcData.is_custom_labor) {
+                const tier = computeDefaultLaborForNetWt(newNetWt, rateMap, calcData.name);
+                setCalcData({
+                  ...calcData,
+                  net_wt: v,
+                  labor_amt: tier.laborAmt,
+                  making_gold_rate: tier.laborRate,
+                });
+              } else {
+                setCalcData({
+                  ...calcData,
+                  net_wt: v,
+                  labor_amt: calcData.making_gold_rate ? String(Math.round(newNetWt * num(calcData.making_gold_rate))) : calcData.labor_amt,
+                });
+              }
+            }}
             bg={Theme.colors.surface} 
             labelColor={Theme.colors.primary}
             isTablet={isTablet} 
@@ -1479,9 +1680,28 @@ Billed By: ${soldBy}
           <SpreadsheetRow 
             label="Labour Charges" 
             weight={formatNum(netWtFromDb)} 
-            rate={(isSpecialD || isSpecialG) ? "-" : calcData.making_gold_rate} 
-            amount={formatNum(makingGoldAmt)} 
-            onRateChange={(isSpecialD || isSpecialG) ? null : (v: any) => setCalcData({...calcData, making_gold_rate: v})} 
+            rate={calcData.making_gold_rate} 
+            amount={calcData.labor_amt !== undefined && calcData.labor_amt !== '' ? calcData.labor_amt : String(Math.round(makingGoldAmt))} 
+            onRateChange={(v: any) => {
+              const r = num(v);
+              const computedAmt = netWtFromDb > 0 ? Math.round(netWtFromDb * r) : r;
+              setCalcData({
+                ...calcData,
+                making_gold_rate: v,
+                labor_amt: String(computedAmt),
+                is_custom_labor: true,
+              });
+            }}
+            onAmountChange={(v: any) => {
+              const a = num(v);
+              const computedRate = netWtFromDb > 0 ? Math.round(a / netWtFromDb) : a;
+              setCalcData({
+                ...calcData,
+                labor_amt: v,
+                making_gold_rate: String(computedRate),
+                is_custom_labor: true,
+              });
+            }}
             bg={Theme.colors.surface} 
             isTablet={isTablet} 
             showPcsColumn={showPcsColumn}
@@ -1508,15 +1728,39 @@ Billed By: ${soldBy}
         <View style={{ height: 100 }} />
       </ScrollView>
 
-      {/* Print Estimate sticky footer */}
+      {/* Print Estimate & Staff Clearance sticky footer */}
       <View style={styles.footerContainer}>
-        <TouchableOpacity 
-          style={[styles.sellBtn, { width: '100%', backgroundColor: Theme.colors.primary }]} 
-          onPress={printEstimateWithoutSaving}
-        >
-          <Printer size={18} color={Theme.colors.text.black} />
-          <Text style={[styles.sellBtnText, { color: Theme.colors.text.black }]}>Print Estimate</Text>
-        </TouchableOpacity>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <TouchableOpacity 
+            style={[
+              styles.sellBtn, 
+              { 
+                flex: 1.2, 
+                backgroundColor: isCleared ? '#10b981' : Theme.colors.surface, 
+                borderWidth: 1.5, 
+                borderColor: isCleared ? '#10b981' : Theme.colors.border 
+              }
+            ]} 
+            onPress={toggleClearance}
+          >
+            {isCleared ? (
+              <CheckCircle2 size={18} color="#000" />
+            ) : (
+              <Circle size={18} color={Theme.colors.text.secondary} />
+            )}
+            <Text style={[styles.sellBtnText, { color: isCleared ? '#000' : Theme.colors.text.primary, fontSize: 13 }]}>
+              {isCleared ? 'Everything Clear ✓' : 'Tick as Clear'}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity 
+            style={[styles.sellBtn, { flex: 1, backgroundColor: Theme.colors.primary }]} 
+            onPress={printEstimateWithoutSaving}
+          >
+            <Printer size={18} color={Theme.colors.text.black} />
+            <Text style={[styles.sellBtnText, { color: Theme.colors.text.black, fontSize: 13 }]}>Print Estimate</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* Billing Sell Modal */}
