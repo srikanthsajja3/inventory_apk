@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Modal, View, StyleSheet, TouchableOpacity, Text, Dimensions, Platform, StatusBar } from 'react-native';
+import { Modal, View, StyleSheet, TouchableOpacity, Text, Platform, StatusBar, useWindowDimensions } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { ImageZoom, ImageZoomRef, ZOOM_TYPE } from '@likashefqet/react-native-image-zoom';
 import { getOptimizedImageUrl } from '../utils/images';
@@ -16,9 +16,15 @@ interface ImageModalProps {
   grossWt?: string | number;
 }
 
-const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
-
 const ImageModal: React.FC<ImageModalProps> = ({ visible, onClose, urls, initialIndex, title, netWt, grossWt }) => {
+  const windowDimensions = useWindowDimensions();
+  const screenWidth = Platform.OS === 'web' && typeof window !== 'undefined'
+    ? window.innerWidth
+    : windowDimensions.width;
+  const screenHeight = Platform.OS === 'web' && typeof window !== 'undefined'
+    ? window.innerHeight
+    : windowDimensions.height;
+
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const [showUI, setShowUI] = useState(true);
   const zoomRef = useRef<ImageZoomRef>(null);
@@ -123,7 +129,7 @@ const ImageModal: React.FC<ImageModalProps> = ({ visible, onClose, urls, initial
               uri={fullImageUrl}
               minScale={1}
               maxScale={5}
-              doubleTapScale={3}
+              doubleTapScale={2.5}
               isDoubleTapEnabled={true}
               isSingleTapEnabled={true}
               isPinchEnabled={true}
@@ -134,7 +140,7 @@ const ImageModal: React.FC<ImageModalProps> = ({ visible, onClose, urls, initial
               onSingleTap={() => {
                 setShowUI((prev) => !prev);
               }}
-              style={styles.fullImage}
+              style={{ width: screenWidth, height: screenHeight }}
               resizeMode="contain"
             />
 
@@ -182,11 +188,28 @@ const ImageModal: React.FC<ImageModalProps> = ({ visible, onClose, urls, initial
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+    width: '100%',
+    height: '100%',
+    ...Platform.select({
+      web: {
+        position: 'fixed' as any,
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        width: '100vw' as any,
+        height: '100vh' as any,
+        zIndex: 99999,
+      }
+    })
   },
   container: {
     flex: 1,
+    width: '100%',
+    height: '100%',
     backgroundColor: '#000',
     position: 'relative',
+    overflow: 'hidden',
   },
   closeButtonOverlay: {
     position: 'absolute',
@@ -216,13 +239,12 @@ const styles = StyleSheet.create({
   },
   imageContainer: {
     flex: 1,
+    width: '100%',
+    height: '100%',
     justifyContent: 'center',
     alignItems: 'center',
     position: 'relative',
-  },
-  fullImage: {
-    width: screenWidth,
-    height: screenHeight,
+    overflow: 'hidden',
   },
   navButton: {
     position: 'absolute',

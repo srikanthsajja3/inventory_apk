@@ -1,729 +1,1056 @@
-import * as React from 'react';
-import { useState, useEffect, useMemo } from 'react';
-import { StyleSheet, View, Text, FlatList, TouchableOpacity, ActivityIndicator, Alert, ScrollView, RefreshControl, TextInput, Modal, Platform } from 'react-native';
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  StyleSheet,
+  View,
+  Text,
+  FlatList,
+  TouchableOpacity,
+  ActivityIndicator,
+  Alert,
+  TextInput,
+  Platform,
+  ScrollView,
+  RefreshControl,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { X, IndianRupee, TrendingUp, TrendingDown, Clock, ArrowLeft, RefreshCw, Download, Calendar as CalendarIcon, Filter, Plus, Wallet, Shield, User, FileText, ChevronRight } from 'lucide-react-native';
+import {
+  ArrowLeft,
+  RefreshCw,
+  Download,
+  Search,
+  ArrowUpRight,
+  ArrowDownLeft,
+  FileText,
+  Building2,
+  BarChart3,
+  ZoomIn,
+  ChevronDown,
+  BookOpen,
+  Calendar,
+} from 'lucide-react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { supabase } from '../../supabase';
 import { Theme } from '../theme';
+import { Badge, SparkLineChart } from '../components/ui';
+import {
+  AccountRecord,
+  FinancialTxnRecord,
+  PeriodMode,
+  SummaryPeriodRow,
+  buildVoucherIntelligence,
+  computeAccountSummaryPeriods,
+  formatDrCr,
+  formatIndianCurrency,
+  sortAccountsWithPriority,
+} from '../utils/bankBookUtils';
+import {
+  AccountPickerModal,
+  PeriodicGraphModal,
+  ZoomPeriodModal,
+} from '../components/BankBookModals';
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Theme.colors.background },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 20, borderBottomWidth: 1, borderBottomColor: Theme.colors.border },
-  backBtn: { padding: 8, backgroundColor: Theme.colors.surface, borderRadius: 12 },
-  title: { fontSize: 24, fontWeight: '800', color: Theme.colors.text.primary },
-  tabsContainer: { flexDirection: 'row', backgroundColor: Theme.colors.surface, borderRadius: 15, padding: 6, marginHorizontal: 20, marginTop: 10, marginBottom: 10, borderWidth: 1, borderColor: Theme.colors.border },
-  tabBtn: { flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: 10 },
-  activeTabBtn: { backgroundColor: Theme.colors.background, borderWidth: 1, borderColor: Theme.colors.primary },
-  tabText: { fontSize: 12, fontWeight: '600', color: Theme.colors.text.secondary },
-  activeTabText: { color: Theme.colors.primary, fontWeight: '800' },
-  
-  statsRow: { flexDirection: 'row', gap: 10, marginHorizontal: 20, marginBottom: 15 },
-  statCard: { flex: 1, backgroundColor: Theme.colors.surface, borderRadius: 16, padding: 12, borderWidth: 1, borderColor: Theme.colors.border },
-  statLabel: { fontSize: 8, fontWeight: '700', color: Theme.colors.text.secondary, textTransform: 'uppercase', marginBottom: 4 },
-  statValue: { fontSize: 13, fontWeight: '800', color: Theme.colors.text.primary },
-  
-  filterCard: { backgroundColor: Theme.colors.surface, borderRadius: 20, padding: 15, marginHorizontal: 20, marginBottom: 15, borderWidth: 1, borderColor: Theme.colors.border },
-  filterHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
-  filterTitle: { fontSize: 10, fontWeight: '800', color: Theme.colors.primary, letterSpacing: 0.5 },
-  dateRow: { flexDirection: 'row', gap: 10, alignItems: 'center' },
-  dateInputGroup: { flex: 1 },
-  dateLabel: { fontSize: 8, color: Theme.colors.text.secondary, marginBottom: 4, fontWeight: '600' },
-  dateInputWrapper: { flexDirection: 'row', alignItems: 'center', backgroundColor: Theme.colors.background, borderRadius: 10, paddingHorizontal: 10, height: 40, borderWidth: 1, borderColor: Theme.colors.border },
-  dateText: { flex: 1, color: Theme.colors.text.primary, fontSize: 11, fontWeight: '700' },
-  
-  ledgerCard: { backgroundColor: Theme.colors.surface, borderRadius: 16, padding: 15, marginBottom: 10, marginHorizontal: 20, borderWidth: 1, borderColor: Theme.colors.border },
-  ledgerHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  ledgerDate: { fontSize: 10, color: Theme.colors.text.muted, fontWeight: '600' },
-  ledgerDesc: { fontSize: 14, fontWeight: '700', color: Theme.colors.text.primary },
-  ledgerMeta: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: Theme.colors.border },
-  ledgerCategory: { fontSize: 10, fontWeight: '800', color: Theme.colors.primary, textTransform: 'uppercase' },
-  ledgerAmount: { fontSize: 15, fontWeight: '800' },
-  
-  dayBookRow: { backgroundColor: Theme.colors.surface, borderRadius: 16, padding: 15, marginBottom: 10, marginHorizontal: 20, borderWidth: 1, borderColor: Theme.colors.border },
-  dayBookHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderBottomWidth: 1, borderBottomColor: Theme.colors.border, paddingBottom: 8, marginBottom: 8 },
-  dayBookDate: { fontSize: 13, fontWeight: '800', color: Theme.colors.text.primary },
-  dayBookGrid: { flexDirection: 'row', justifyContent: 'space-between' },
-  dayBookCol: { alignItems: 'center', flex: 1 },
-  dayBookLabel: { fontSize: 8, color: Theme.colors.text.secondary, textTransform: 'uppercase', marginBottom: 2 },
-  dayBookValue: { fontSize: 12, fontWeight: '700' },
-  
-  pnLContainer: { paddingHorizontal: 20, paddingBottom: 40 },
-  pnLCard: { backgroundColor: Theme.colors.surface, borderRadius: 20, padding: 20, borderWidth: 1, borderColor: Theme.colors.border, marginBottom: 20 },
-  pnLTitle: { fontSize: 16, fontWeight: '800', color: Theme.colors.primary, marginBottom: 15, textTransform: 'uppercase', letterSpacing: 0.5 },
-  pnLRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: Theme.colors.border },
-  pnLLabel: { fontSize: 13, fontWeight: '600', color: Theme.colors.text.secondary },
-  pnLValue: { fontSize: 14, fontWeight: '800', color: Theme.colors.text.primary },
-  pnLTotalRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 15, marginTop: 10 },
-  pnLTotalLabel: { fontSize: 15, fontWeight: '900', color: Theme.colors.primary },
-  pnLTotalValue: { fontSize: 18, fontWeight: '900' },
-  
-  fab: { position: 'absolute', bottom: 25, right: 20, backgroundColor: Theme.colors.primary, width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', elevation: 5 },
-  
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.7)', justifyContent: 'flex-end' },
-  modalContent: { backgroundColor: Theme.colors.background, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, height: '80%', borderWidth: 1, borderColor: Theme.colors.border },
-  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 },
-  modalTitle: { fontSize: 18, fontWeight: '800', color: Theme.colors.text.primary },
-  formGroup: { marginBottom: 15 },
-  formLabel: { fontSize: 12, fontWeight: '600', color: Theme.colors.text.secondary, marginBottom: 6 },
-  inputWrapper: { backgroundColor: Theme.colors.surface, borderRadius: 10, borderWidth: 1, borderColor: Theme.colors.border, paddingHorizontal: 12 },
-  formInput: { color: Theme.colors.text.primary, fontSize: 14, paddingVertical: 10, fontWeight: '600' },
-  formDropdown: { backgroundColor: Theme.colors.surface, borderRadius: 10, borderWidth: 1, borderColor: Theme.colors.border, padding: 12, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  formDropdownText: { color: Theme.colors.text.primary, fontSize: 14, fontWeight: '600' },
-  typeSelector: { flexDirection: 'row', gap: 10, marginBottom: 15 },
-  typeOption: { flex: 1, paddingVertical: 12, alignItems: 'center', borderRadius: 10, backgroundColor: Theme.colors.surface, borderWidth: 1, borderColor: Theme.colors.border },
-  typeOptionActive: { borderColor: Theme.colors.primary },
-  typeTextActive: { color: Theme.colors.primary, fontWeight: '800' },
-  saveBtn: { backgroundColor: Theme.colors.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 14, borderRadius: 12, gap: 10, marginTop: 10 },
-  saveBtnText: { color: Theme.colors.text.black, fontSize: 15, fontWeight: '700' },
-  
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  emptyText: { color: Theme.colors.text.secondary, marginTop: 10, fontSize: 14, fontWeight: '600' },
-  staffScroll: { flexDirection: 'row', gap: 8, paddingVertical: 4 },
-  staffBtn: { flexDirection: 'row', alignItems: 'center', backgroundColor: Theme.colors.surface, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, borderWidth: 1, borderColor: Theme.colors.border, gap: 6 },
-  staffBtnActive: { backgroundColor: Theme.colors.primary, borderColor: Theme.colors.primary },
-  staffBtnText: { fontSize: 11, fontWeight: '700', color: Theme.colors.text.secondary },
-  staffBtnTextActive: { color: Theme.colors.text.black }
-});
+/**
+ * Paginates a Supabase table in 1000-row batches so no records are truncated by PostgREST limits.
+ */
+async function fetchAllTableRows<T>(table: string, orderCol: string, ascending: boolean): Promise<T[]> {
+  const allRows: T[] = [];
+  let from = 0;
+  const pageSize = 1000;
 
-const num = (v: any) => parseFloat(String(v)) || 0;
+  while (true) {
+    const { data, error } = await (supabase as any)
+      .from(table)
+      .select('*')
+      .order(orderCol, { ascending })
+      .range(from, from + pageSize - 1);
+
+    if (error) throw error;
+    if (!data || data.length === 0) break;
+    allRows.push(...(data as T[]));
+    if (data.length < pageSize) break;
+    from += pageSize;
+  }
+
+  return allRows;
+}
+
+async function downloadCsv(csvContent: string, filename: string) {
+  if (Platform.OS === 'web') {
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', filename);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  } else {
+    const path = `${FileSystem.documentDirectory}${filename}`;
+    await FileSystem.writeAsStringAsync(path, csvContent);
+    await Sharing.shareAsync(path);
+  }
+}
 
 export default function AccountsScreen({ onBack }: { onBack: () => void }) {
-  const todayStr = new Date().toISOString().split('T')[0];
-  
-  const [activeTab, setActiveTab] = useState<'daybook' | 'ledger' | 'pnl'>('daybook');
+  const [activeTab, setActiveTab] = useState<'summary' | 'vouchers' | 'accounts'>('summary');
+  const [rawTransactions, setRawTransactions] = useState<FinancialTxnRecord[]>([]);
+  const [accounts, setAccounts] = useState<AccountRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [ledger, setLedger] = useState<any[]>([]);
-  
-  // Date Filters
-  const [startDate, setStartDate] = useState(todayStr);
-  const [endDate, setEndDate] = useState(todayStr);
-  
-  // Transaction Modal State
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [employees, setEmployees] = useState<any[]>([]);
-  
-  // Transaction Form fields
-  const [formType, setFormType] = useState<'INFLOW' | 'OUTFLOW'>('OUTFLOW');
-  const [formCategory, setFormCategory] = useState('Office Expense');
-  const [formMode, setFormMode] = useState<'Cash' | 'UPI/Bank' | 'Card' | 'Gold Exchange'>('Cash');
-  const [formAmount, setFormAmount] = useState('');
-  const [formGoldWeight, setFormGoldWeight] = useState('');
-  const [formDesc, setFormDesc] = useState('');
-  const [formStaff, setFormStaff] = useState('');
 
-  const categories = useMemo(() => {
-    if (formType === 'INFLOW') {
-      return ['Sale', 'Advance', 'Owner Capital', 'Others'];
-    }
-    return ['Purchase', 'Labour', 'Salary', 'Rent', 'Office Expense', 'Gold Exchange', 'Others'];
-  }, [formType]);
+  // Bank Book Monthly Summary State
+  const [selectedAccountId, setSelectedAccountId] = useState<number>(2); // Default: HDFC BANK -6619
+  const [periodMode, setPeriodMode] = useState<PeriodMode>('monthly');
+  const [showAccountPicker, setShowAccountPicker] = useState(false);
+  const [showGraphModal, setShowGraphModal] = useState(false);
+  const [zoomPeriod, setZoomPeriod] = useState<SummaryPeriodRow | null>(null);
 
-  useEffect(() => {
-    fetchLedger();
-    fetchEmployees();
-  }, [startDate, endDate]);
+  // Global Daybook & Accounts Search/Filter State
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedVoucherType, setSelectedVoucherType] = useState<string>('ALL');
+  const [selectedGroup, setSelectedGroup] = useState<string>('ALL');
 
-  const fetchLedger = async () => {
+  const fetchAccountsData = async () => {
     try {
       if (!refreshing) setLoading(true);
-      
-      let query = (supabase as any).from('accounts_ledger').select('*').order('entry_date', { ascending: false }).order('created_at', { ascending: false });
-      
-      if (startDate) {
-        query = query.gte('entry_date', startDate);
-      }
-      if (endDate) {
-        query = query.lte('entry_date', endDate);
-      }
+      const [allTxns, allAccs] = await Promise.all([
+        fetchAllTableRows<FinancialTxnRecord>('ornate_financial_transactions', 'voucher_date', false),
+        fetchAllTableRows<AccountRecord>('accounts', 'name', true),
+      ]);
 
-      const { data, error } = await query;
-      if (error) throw error;
-      setLedger(data || []);
-    } catch (error: any) {
-      console.error('Ledger Fetch Error:', error.message);
-      Alert.alert('Database Error', 'Failed to load ledger: ' + error.message);
+      setRawTransactions(allTxns);
+      const sortedAccs = sortAccountsWithPriority(allAccs);
+      setAccounts(sortedAccs);
+
+      // Fallback if ornate_id 2 doesn't exist
+      if (sortedAccs.length > 0 && !sortedAccs.some((a) => a.ornate_id === selectedAccountId)) {
+        setSelectedAccountId(sortedAccs[0].ornate_id);
+      }
+    } catch (e: any) {
+      console.error('Accounts fetch error:', e.message);
+      Alert.alert('Database Error', 'Failed to load financial records: ' + e.message);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
   };
 
-  const fetchEmployees = async () => {
-    try {
-      const { data, error } = await supabase.from('employees').select('name').eq('is_active', true).order('name');
-      if (error) throw error;
-      setEmployees(data || []);
-    } catch (e: any) {
-      console.error('Fetch Employees Error:', e.message);
-    }
-  };
+  useEffect(() => {
+    fetchAccountsData();
+  }, []);
 
   const onRefresh = () => {
     setRefreshing(true);
-    fetchLedger();
-    fetchEmployees();
+    fetchAccountsData();
   };
 
-  // Day Book calculations
-  const dayBookData = useMemo(() => {
-    const grouped: Record<string, { entry_date: string, inflow: number, outflow: number, gold_in: number, gold_out: number, count: number }> = {};
-    
-    ledger.forEach(item => {
-      const date = item.entry_date;
-      if (!grouped[date]) {
-        grouped[date] = { entry_date: date, inflow: 0, outflow: 0, gold_in: 0, gold_out: 0, count: 0 };
-      }
-      const val = num(item.amount);
-      const wt = num(item.gold_weight_g);
-      
-      if (item.type === 'INFLOW') {
-        grouped[date].inflow += val;
-        grouped[date].gold_in += wt;
-      } else {
-        grouped[date].outflow += val;
-        grouped[date].gold_out += wt;
-      }
-      grouped[date].count += 1;
+  // Enrich vouchers with Opposite Account and Expense Ledger tracking
+  const { enrichedTxns, expenses } = useMemo(
+    () => buildVoucherIntelligence(rawTransactions, accounts),
+    [rawTransactions, accounts]
+  );
+
+  const selectedAccount = useMemo(
+    () => accounts.find((a) => a.ornate_id === selectedAccountId) || accounts[0],
+    [accounts, selectedAccountId]
+  );
+
+  // Quick bank/cash shortcuts matching Ornate NX priority accounts
+  const quickBankCashAccounts = useMemo(
+    () =>
+      accounts
+        .filter((a) => a.group_name === 'Bank' || a.group_name === 'Cash')
+        .slice(0, 4),
+    [accounts]
+  );
+
+  // Compute Bank Book Periodic Summary (Monthly / Fortnightly / Quarterly / Half Yearly)
+  const summaryResult = useMemo(
+    () => computeAccountSummaryPeriods(selectedAccount, enrichedTxns, periodMode),
+    [selectedAccount, enrichedTxns, periodMode]
+  );
+
+  // Global KPI Totals across all 3,993+ voucher rows
+  const financialTotals = useMemo(() => {
+    let credit = 0;
+    let debit = 0;
+    rawTransactions.forEach((t) => {
+      credit += Number(t.credit_amount) || 0;
+      debit += Number(t.debit_amount) || 0;
     });
-
-    return Object.values(grouped).sort((a, b) => b.entry_date.localeCompare(a.entry_date));
-  }, [ledger]);
-
-  // Overall Totals for Filtered Period
-  const summaryTotals = useMemo(() => {
-    return ledger.reduce((acc, curr) => {
-      const amt = num(curr.amount);
-      const wt = num(curr.gold_weight_g);
-      
-      if (curr.type === 'INFLOW') {
-        acc.inflow += amt;
-        acc.goldIn += wt;
-        if (curr.payment_mode === 'Cash') acc.cashIn += amt;
-        if (curr.payment_mode === 'UPI/Bank') acc.bankIn += amt;
-      } else {
-        acc.outflow += amt;
-        acc.goldOut += wt;
-        if (curr.payment_mode === 'Cash') acc.cashOut += amt;
-        if (curr.payment_mode === 'UPI/Bank') acc.bankOut += amt;
-      }
-      return acc;
-    }, { inflow: 0, outflow: 0, cashIn: 0, cashOut: 0, bankIn: 0, bankOut: 0, goldIn: 0, goldOut: 0 });
-  }, [ledger]);
-
-  // Profit and Loss calculations
-  const pnlSummary = useMemo(() => {
-    const catGroups: Record<string, number> = {};
-    ledger.forEach(item => {
-      const amt = num(item.amount);
-      if (!catGroups[item.category]) catGroups[item.category] = 0;
-      catGroups[item.category] += amt;
-    });
-
-    const revenue = catGroups['Sale'] || 0;
-    const advances = catGroups['Advance'] || 0;
-    
-    const costOfGoods = catGroups['Purchase'] || 0;
-    const labour = catGroups['Labour'] || 0;
-    
-    const operatingExpenses = 
-      (catGroups['Salary'] || 0) +
-      (catGroups['Rent'] || 0) +
-      (catGroups['Office Expense'] || 0) +
-      (catGroups['Others'] || 0);
-
-    const grossProfit = revenue - costOfGoods - labour;
-    const netProfit = grossProfit - operatingExpenses;
-
     return {
-      revenue,
-      advances,
-      costOfGoods,
-      labour,
-      operatingExpenses,
-      salaries: catGroups['Salary'] || 0,
-      rent: catGroups['Rent'] || 0,
-      officeExp: catGroups['Office Expense'] || 0,
-      misc: catGroups['Others'] || 0,
-      grossProfit,
-      netProfit
+      credit,
+      debit,
+      transCount: rawTransactions.length,
+      accCount: accounts.length,
     };
-  }, [ledger]);
+  }, [rawTransactions, accounts]);
 
-  const handleSaveTransaction = async () => {
-    const amt = parseFloat(formAmount);
-    if (!formDesc.trim()) {
-      Alert.alert('Error', 'Please enter a description');
-      return;
-    }
-    if (isNaN(amt) || amt < 0) {
-      Alert.alert('Error', 'Please enter a valid amount');
-      return;
-    }
+  // Voucher Types & Account Groups
+  const voucherTypes = useMemo(() => {
+    const set = new Set<string>();
+    enrichedTxns.forEach((t) => {
+      if (t.voucher_type_name) set.add(t.voucher_type_name);
+    });
+    return Array.from(set).sort();
+  }, [enrichedTxns]);
 
-    try {
-      setSaving(true);
-      
-      const { error } = await (supabase as any).from('accounts_ledger').insert([{
-        entry_date: todayStr,
-        description: formDesc.trim(),
-        type: formType,
-        category: formCategory,
-        payment_mode: formMode,
-        amount: amt,
-        gold_weight_g: parseFloat(formGoldWeight) || 0,
-        recorded_by: formStaff || 'System'
-      }]);
+  const accountGroups = useMemo(() => {
+    const set = new Set<string>();
+    accounts.forEach((a) => {
+      if (a.group_name) set.add(a.group_name);
+    });
+    return Array.from(set).sort();
+  }, [accounts]);
 
-      if (error) throw error;
-
-      Alert.alert('Success', 'Transaction recorded successfully');
-      setShowAddModal(false);
-      
-      // Clear Form
-      setFormAmount('');
-      setFormGoldWeight('');
-      setFormDesc('');
-      setFormStaff('');
-      
-      fetchLedger();
-    } catch (e: any) {
-      Alert.alert('Error', 'Failed to save transaction: ' + e.message);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const exportAccountsToCSV = async () => {
-    if (ledger.length === 0) {
-      Alert.alert('Export Error', 'No data to export for this range.');
-      return;
-    }
-
-    try {
-      const headers = ['Date', 'Description', 'Type', 'Category', 'Mode', 'Amount (INR)', 'Gold Wt (g)', 'Recorded By'];
-      const rows = ledger.map(l => [
-        l.entry_date,
-        l.description,
-        l.type,
-        l.category,
-        l.payment_mode,
-        l.amount,
-        l.gold_weight_g,
-        l.recorded_by || 'System'
-      ]);
-
-      const csvContent = [headers, ...rows].map(r => r.join(',')).join('\n');
-
-      if (Platform.OS === 'web') {
-        const blob = new Blob([csvContent], { type: 'text/csv' });
-        const url = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `accounts_ledger_${startDate}_to_${endDate}.csv`;
-        a.click();
-        window.URL.revokeObjectURL(url);
-      } else {
-        const filename = `${FileSystem.documentDirectory}accounts_ledger_${startDate}_to_${endDate}.csv`;
-        await FileSystem.writeAsStringAsync(filename, csvContent, { encoding: FileSystem.EncodingType.UTF8 });
-        await Sharing.shareAsync(filename);
+  // Filtered Global Daybook
+  const filteredTransactions = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    return enrichedTxns.filter((t) => {
+      if (selectedVoucherType !== 'ALL' && t.voucher_type_name !== selectedVoucherType) return false;
+      if (q) {
+        const vNo = (t.voucher_no || '').toLowerCase();
+        const acc = (t.account_name || '').toLowerCase();
+        const opp = (t.oppAccount || '').toLowerCase();
+        const ref = (t.reference || '').toLowerCase();
+        if (!vNo.includes(q) && !acc.includes(q) && !opp.includes(q) && !ref.includes(q)) return false;
       }
-    } catch (error: any) {
-      Alert.alert('Export Failed', error.message);
+      return true;
+    });
+  }, [enrichedTxns, selectedVoucherType, searchQuery]);
+
+  // Filtered Chart of Accounts
+  const filteredAccounts = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
+    return accounts.filter((a) => {
+      if (selectedGroup !== 'ALL' && a.group_name !== selectedGroup) return false;
+      if (q) {
+        const name = (a.name || '').toLowerCase();
+        const city = (a.city || '').toLowerCase();
+        const mob = (a.mobile || '').toLowerCase();
+        if (!name.includes(q) && !city.includes(q) && !mob.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [accounts, selectedGroup, searchQuery]);
+
+  // Export Handlers
+  const handleExportMainCsv = async () => {
+    try {
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      if (activeTab === 'summary') {
+        const header = 'Index,Period,Opening Balance,Debit Amount,Credit Amount,Closing Balance\n';
+        const rows = summaryResult.periods
+          .map(
+            (p) =>
+              `"${p.index + 1}","${p.name}","${formatDrCr(p.opBal)}","${p.drAmt.toFixed(2)}","${p.crAmt.toFixed(2)}","${formatDrCr(p.clBal)}"\n`
+          )
+          .join('');
+        const safeAcc = (selectedAccount?.name || 'Ledger').replace(/[^a-zA-Z0-9]/g, '_');
+        await downloadCsv(header + rows, `BankBook_${safeAcc}_${dateStamp}.csv`);
+      } else if (activeTab === 'accounts') {
+        const header = 'Account Name,ID,Group,Type,Opening Balance,Current Balance,City,GSTIN\n';
+        const rows = filteredAccounts
+          .map(
+            (a) =>
+              `"${a.name || ''}",${a.ornate_id},"${a.group_name || ''}","${a.account_type || ''}",${a.opening_balance || 0},${a.current_balance || 0},"${a.city || ''}","${a.gstin || ''}"\n`
+          )
+          .join('');
+        await downloadCsv(header + rows, `Chart_of_Accounts_${dateStamp}.csv`);
+      } else {
+        const header = 'Date,Voucher No,Type,Account,Opposite Account,Debit,Credit,Reference\n';
+        const rows = filteredTransactions
+          .map(
+            (t) =>
+              `"${t.voucher_date}","${t.voucher_no.trim()}","${t.voucher_type_name || ''}","${t.account_name}","${t.oppAccount || ''}",${t.debit_amount || 0},${t.credit_amount || 0},"${t.reference || ''}"\n`
+          )
+          .join('');
+        await downloadCsv(header + rows, `Vouchers_Daybook_${dateStamp}.csv`);
+      }
+    } catch (e: any) {
+      Alert.alert('Export Error', e.message);
     }
   };
+
+  const handleExportPeriodCsv = async (period: SummaryPeriodRow) => {
+    try {
+      const header = 'Date,Voucher No,Type,Particulars (Opposite Account),Reference,Debit,Credit\n';
+      const rows = period.txns
+        .map(
+          (t) =>
+            `"${t.voucher_date}","${t.voucher_no.trim()}","${t.voucher_type_name || ''}","${(t.oppAccount || '').replace(/"/g, '""')}","${t.reference || ''}",${t.debit_amount || 0},${t.credit_amount || 0}\n`
+        )
+        .join('');
+      const safeAcc = (selectedAccount?.name || 'Ledger').replace(/[^a-zA-Z0-9]/g, '_');
+      const safePeriod = period.shortName.replace(/[^a-zA-Z0-9]/g, '_');
+      await downloadCsv(header + rows, `Daybook_${safeAcc}_${safePeriod}.csv`);
+    } catch (e: any) {
+      Alert.alert('Export Error', e.message);
+    }
+  };
+
+  const PERIOD_OPTIONS: { key: PeriodMode; label: string }[] = [
+    { key: 'fortnightly', label: 'Fortnightly' },
+    { key: 'monthly', label: 'Monthly' },
+    { key: 'quarterly', label: 'Quarterly' },
+    { key: 'halfyearly', label: 'Half Yearly' },
+  ];
 
   return (
-    <SafeAreaView style={styles.container} edges={['bottom', 'left', 'right']}>
+    <SafeAreaView style={styles.container} edges={['top']}>
+      {/* 1. Header Bar */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={onBack} style={styles.backBtn}>
-          <ArrowLeft size={24} color={Theme.colors.text.primary} />
-        </TouchableOpacity>
-        <Text style={styles.title}>Accounts Ledger</Text>
-        <TouchableOpacity onPress={exportAccountsToCSV} style={styles.backBtn}>
-          <Download size={22} color={Theme.colors.primary} />
-        </TouchableOpacity>
-      </View>
-
-      {/* Stats Board */}
-      <View style={styles.statsRow}>
-        <View style={styles.statCard}>
-          <Text style={styles.statLabel}>Cash Net</Text>
-          <Text style={[styles.statValue, { color: summaryTotals.cashIn >= summaryTotals.cashOut ? Theme.colors.status.success : Theme.colors.status.error }]}>
-            ₹{(summaryTotals.cashIn - summaryTotals.cashOut).toLocaleString('en-IN')}
-          </Text>
-        </View>
-        <View style={styles.statCard}>
-          <Text style={styles.statLabel}>Bank Net</Text>
-          <Text style={[styles.statValue, { color: summaryTotals.bankIn >= summaryTotals.bankOut ? Theme.colors.status.success : Theme.colors.status.error }]}>
-            ₹{(summaryTotals.bankIn - summaryTotals.bankOut).toLocaleString('en-IN')}
-          </Text>
-        </View>
-        <View style={styles.statCard}>
-          <Text style={styles.statLabel}>Gold Net</Text>
-          <Text style={[styles.statValue, { color: Theme.colors.primary }]}>
-            {(summaryTotals.goldIn - summaryTotals.goldOut).toFixed(3)}g
-          </Text>
-        </View>
-      </View>
-
-      {/* Date Filter Card */}
-      <View style={styles.filterCard}>
-        <View style={styles.filterHeader}>
-          <Text style={styles.filterTitle}>SELECT LEDGER PERIOD</Text>
-          <Filter size={16} color={Theme.colors.primary} />
-        </View>
-        <View style={styles.dateRow}>
-          <View style={styles.dateInputGroup}>
-            <Text style={styles.dateLabel}>FROM</Text>
-            <View style={styles.dateInputWrapper}>
-              <CalendarIcon size={14} color={Theme.colors.text.muted} style={{ marginRight: 6 }} />
-              {Platform.OS === 'web' ? (
-                <input 
-                  type="date"
-                  value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  style={{ background: 'transparent', border: 'none', color: 'white', outline: 'none', fontSize: '11px', width: '100%', fontWeight: '700' }}
-                />
-              ) : (
-                <TextInput style={styles.dateText} value={startDate} onChangeText={setStartDate} placeholder="YYYY-MM-DD" placeholderTextColor={Theme.colors.text.muted} />
-              )}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }}>
+          <TouchableOpacity onPress={onBack} style={styles.backBtn}>
+            <ArrowLeft size={18} color={Theme.colors.text.primary} />
+          </TouchableOpacity>
+          <View style={{ flex: 1 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <Text style={styles.title}>Bank Book &amp; Accounts</Text>
+              <Badge variant="outline" className="border-border bg-muted/40 px-2 py-0.5">
+                <Text style={{ fontSize: 9, fontWeight: '800', color: Theme.colors.text.primary }}>ADMIN</Text>
+              </Badge>
+              <Badge variant="outline" className="border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5">
+                <Text style={{ fontSize: 9, fontWeight: '900', color: Theme.colors.status.success }}>FY 2026-27</Text>
+              </Badge>
             </View>
-          </View>
-          <View style={styles.dateInputGroup}>
-            <Text style={styles.dateLabel}>TO</Text>
-            <View style={styles.dateInputWrapper}>
-              <CalendarIcon size={14} color={Theme.colors.text.muted} style={{ marginRight: 6 }} />
-              {Platform.OS === 'web' ? (
-                <input 
-                  type="date"
-                  value={endDate}
-                  onChange={(e) => setEndDate(e.target.value)}
-                  style={{ background: 'transparent', border: 'none', color: 'white', outline: 'none', fontSize: '11px', width: '100%', fontWeight: '700' }}
-                />
-              ) : (
-                <TextInput style={styles.dateText} value={endDate} onChangeText={setEndDate} placeholder="YYYY-MM-DD" placeholderTextColor={Theme.colors.text.muted} />
-              )}
-            </View>
+            <Text style={{ fontSize: 11, color: Theme.colors.text.muted, marginTop: 1 }}>
+              {financialTotals.transCount.toLocaleString('en-IN')} Voucher Legs • {financialTotals.accCount} Ledgers
+            </Text>
           </View>
         </View>
+
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          {activeTab === 'summary' && (
+            <TouchableOpacity onPress={() => setShowGraphModal(true)} style={styles.graphBtn}>
+              <BarChart3 size={14} color={Theme.colors.text.primary} />
+              <Text style={styles.graphBtnText}>Graph</Text>
+            </TouchableOpacity>
+          )}
+          <TouchableOpacity onPress={onRefresh} style={styles.iconBtn}>
+            <RefreshCw size={15} color={Theme.colors.text.secondary} />
+          </TouchableOpacity>
+          <TouchableOpacity onPress={handleExportMainCsv} style={styles.exportBtn}>
+            <Download size={14} color={Theme.colors.text.black} />
+            <Text style={styles.exportBtnText}>Export CSV</Text>
+          </TouchableOpacity>
+        </View>
       </View>
 
-      {/* Screen Tabs */}
-      <View style={styles.tabsContainer}>
-        <TouchableOpacity style={[styles.tabBtn, activeTab === 'daybook' && styles.activeTabBtn]} onPress={() => setActiveTab('daybook')}>
-          <Text style={[styles.tabText, activeTab === 'daybook' && styles.activeTabText]}>Day Book</Text>
+      {/* 2. Top Navigation Mode Tabs */}
+      <View style={styles.tabsRow}>
+        <TouchableOpacity
+          onPress={() => setActiveTab('summary')}
+          style={[styles.tabBtn, activeTab === 'summary' && styles.tabBtnActive]}
+        >
+          <BookOpen size={14} color={activeTab === 'summary' ? Theme.colors.text.black : Theme.colors.text.secondary} />
+          <Text style={[styles.tabBtnText, activeTab === 'summary' && styles.tabBtnTextActive]}>
+            Bank Book Summary
+          </Text>
         </TouchableOpacity>
-        <TouchableOpacity style={[styles.tabBtn, activeTab === 'ledger' && styles.activeTabBtn]} onPress={() => setActiveTab('ledger')}>
-          <Text style={[styles.tabText, activeTab === 'ledger' && styles.activeTabText]}>All Transactions</Text>
+
+        <TouchableOpacity
+          onPress={() => setActiveTab('vouchers')}
+          style={[styles.tabBtn, activeTab === 'vouchers' && styles.tabBtnActive]}
+        >
+          <FileText size={14} color={activeTab === 'vouchers' ? Theme.colors.text.black : Theme.colors.text.secondary} />
+          <Text style={[styles.tabBtnText, activeTab === 'vouchers' && styles.tabBtnTextActive]}>
+            All Vouchers ({financialTotals.transCount})
+          </Text>
         </TouchableOpacity>
-        <TouchableOpacity style={[styles.tabBtn, activeTab === 'pnl' && styles.activeTabBtn]} onPress={() => setActiveTab('pnl')}>
-          <Text style={[styles.tabText, activeTab === 'pnl' && styles.activeTabText]}>Profit & Loss</Text>
+
+        <TouchableOpacity
+          onPress={() => setActiveTab('accounts')}
+          style={[styles.tabBtn, activeTab === 'accounts' && styles.tabBtnActive]}
+        >
+          <Building2 size={14} color={activeTab === 'accounts' ? Theme.colors.text.black : Theme.colors.text.secondary} />
+          <Text style={[styles.tabBtnText, activeTab === 'accounts' && styles.tabBtnTextActive]}>
+            Accounts ({accounts.length})
+          </Text>
         </TouchableOpacity>
       </View>
 
-      {/* Tab Contents */}
-      {loading && !refreshing ? (
-        <View style={styles.center}><ActivityIndicator size="large" color={Theme.colors.primary} /></View>
-      ) : activeTab === 'daybook' ? (
-        <FlatList
-          data={dayBookData}
-          keyExtractor={item => item.entry_date}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Theme.colors.primary} />}
-          renderItem={({ item }) => {
-            const netAmount = item.inflow - item.outflow;
-            const netGold = item.gold_in - item.gold_out;
-            return (
-              <View style={styles.dayBookRow}>
-                <View style={styles.dayBookHeader}>
-                  <Text style={styles.dayBookDate}>{new Date(item.entry_date).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })}</Text>
-                  <Text style={{ fontSize: 10, color: Theme.colors.text.secondary, fontWeight: '700' }}>{item.count} Transactions</Text>
-                </View>
-                <View style={styles.dayBookGrid}>
-                  <View style={styles.dayBookCol}>
-                    <Text style={styles.dayBookLabel}>Inflow</Text>
-                    <Text style={[styles.dayBookValue, { color: Theme.colors.status.success }]}>₹{item.inflow.toLocaleString('en-IN')}</Text>
-                  </View>
-                  <View style={styles.dayBookCol}>
-                    <Text style={styles.dayBookLabel}>Outflow</Text>
-                    <Text style={[styles.dayBookValue, { color: Theme.colors.status.error }]}>₹{item.outflow.toLocaleString('en-IN')}</Text>
-                  </View>
-                  <View style={styles.dayBookCol}>
-                    <Text style={styles.dayBookLabel}>Net Balance</Text>
-                    <Text style={[styles.dayBookValue, { color: netAmount >= 0 ? Theme.colors.status.success : Theme.colors.status.error }]}>
-                      ₹{netAmount.toLocaleString('en-IN')}
-                    </Text>
-                  </View>
-                  {netGold !== 0 && (
-                    <View style={styles.dayBookCol}>
-                      <Text style={styles.dayBookLabel}>Gold Net</Text>
-                      <Text style={[styles.dayBookValue, { color: Theme.colors.primary }]}>{netGold.toFixed(3)}g</Text>
-                    </View>
-                  )}
-                </View>
-              </View>
-            );
-          }}
-          ListEmptyComponent={<View style={styles.center}><Text style={styles.emptyText}>No transactions recorded</Text></View>}
-        />
-      ) : activeTab === 'ledger' ? (
-        <FlatList
-          data={ledger}
-          keyExtractor={item => item.id}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Theme.colors.primary} />}
-          renderItem={({ item }) => {
-            const isGain = item.type === 'INFLOW';
-            return (
-              <View style={styles.ledgerCard}>
-                <View style={styles.ledgerHeader}>
-                  <Text style={styles.ledgerDate}>{new Date(item.entry_date).toLocaleDateString()} • {item.payment_mode}</Text>
-                  <Text style={[styles.ledgerAmount, { color: isGain ? Theme.colors.status.success : Theme.colors.status.error }]}>
-                    {isGain ? '+' : '-'}₹{num(item.amount).toLocaleString('en-IN')}
+      {loading ? (
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator color={Theme.colors.text.primary} size="large" />
+          <Text style={{ color: Theme.colors.text.muted, marginTop: 12, fontSize: 12, fontWeight: '600' }}>
+            Loading Ornate NX financial ledgers...
+          </Text>
+        </View>
+      ) : activeTab === 'summary' ? (
+        /* ------------------------------------------------------------------ */
+        /*  VIEW 1: ORNATE NX BANK BOOK & LEDGER MONTHLY SUMMARY              */
+        /* ------------------------------------------------------------------ */
+        <ScrollView
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Theme.colors.text.primary} />}
+          contentContainerStyle={{ padding: 16, paddingTop: 4, paddingBottom: 40, gap: 12 }}
+        >
+          {/* Controls Card: Account Selector + Periodicity */}
+          <View style={styles.controlsCard}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+              {/* Account Dropdown Trigger */}
+              <TouchableOpacity onPress={() => setShowAccountPicker(true)} style={styles.accountSelectorBtn}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 9, fontWeight: '800', color: Theme.colors.text.muted, textTransform: 'uppercase' }}>
+                    Selected Ledger Account
+                  </Text>
+                  <Text numberOfLines={1} style={{ fontSize: 13, fontWeight: '900', color: Theme.colors.text.primary, marginTop: 1 }}>
+                    {selectedAccount?.name || 'HDFC BANK -6619'} (ID: {selectedAccount?.ornate_id || 2})
                   </Text>
                 </View>
-                <Text style={styles.ledgerDesc}>{item.description}</Text>
-                {num(item.gold_weight_g) > 0 && (
-                  <Text style={{ fontSize: 11, color: Theme.colors.primary, marginTop: 4, fontWeight: '700' }}>
-                    Gold Weight: {item.gold_weight_g}g
-                  </Text>
-                )}
-                <View style={styles.ledgerMeta}>
-                  <Text style={styles.ledgerCategory}>{item.category}</Text>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                    <User size={12} color={Theme.colors.text.secondary} />
-                    <Text style={{ fontSize: 11, color: Theme.colors.text.secondary, fontWeight: '600' }}>
-                      {item.recorded_by || 'System'}
-                    </Text>
-                  </View>
-                </View>
-              </View>
-            );
-          }}
-          ListEmptyComponent={<View style={styles.center}><Text style={styles.emptyText}>No entries in this period</Text></View>}
-        />
-      ) : (
-        <ScrollView contentContainerStyle={styles.pnLContainer}>
-          <View style={styles.pnLCard}>
-            <Text style={styles.pnLTitle}>Revenue & Receipts</Text>
-            <View style={styles.pnLRow}>
-              <Text style={styles.pnLLabel}>Sales Revenue</Text>
-              <Text style={[styles.pnLValue, { color: Theme.colors.status.success }]}>₹{pnlSummary.revenue.toLocaleString('en-IN')}</Text>
-            </View>
-            <View style={styles.pnLRow}>
-              <Text style={styles.pnLLabel}>Customer Advances</Text>
-              <Text style={styles.pnLValue}>₹{pnlSummary.advances.toLocaleString('en-IN')}</Text>
-            </View>
-            <View style={[styles.pnLRow, { borderBottomWidth: 0, paddingBottom: 0 }]}>
-              <Text style={[styles.pnLLabel, { fontWeight: '800' }]}>Total Inflows</Text>
-              <Text style={[styles.pnLValue, { color: Theme.colors.status.success, fontSize: 16 }]}>₹{(pnlSummary.revenue + pnlSummary.advances).toLocaleString('en-IN')}</Text>
-            </View>
-          </View>
-
-          <View style={styles.pnLCard}>
-            <Text style={styles.pnLTitle}>Cost of Sales (COGS)</Text>
-            <View style={styles.pnLRow}>
-              <Text style={styles.pnLLabel}>Stock Purchases</Text>
-              <Text style={[styles.pnLValue, { color: Theme.colors.status.error }]}>₹{pnlSummary.costOfGoods.toLocaleString('en-IN')}</Text>
-            </View>
-            <View style={styles.pnLRow}>
-              <Text style={styles.pnLLabel}>Labour Charges</Text>
-              <Text style={[styles.pnLValue, { color: Theme.colors.status.error }]}>₹{pnlSummary.labour.toLocaleString('en-IN')}</Text>
-            </View>
-            <View style={[styles.pnLRow, { borderBottomWidth: 0, paddingBottom: 0 }]}>
-              <Text style={[styles.pnLLabel, { fontWeight: '800' }]}>Total Cost of Sales</Text>
-              <Text style={[styles.pnLValue, { color: Theme.colors.status.error, fontSize: 16 }]}>₹{(pnlSummary.costOfGoods + pnlSummary.labour).toLocaleString('en-IN')}</Text>
-            </View>
-          </View>
-
-          <View style={styles.pnLCard}>
-            <Text style={styles.pnLTitle}>Operating Expenses</Text>
-            <View style={styles.pnLRow}>
-              <Text style={styles.pnLLabel}>Rent</Text>
-              <Text style={styles.pnLValue}>₹{pnlSummary.rent.toLocaleString('en-IN')}</Text>
-            </View>
-            <View style={styles.pnLRow}>
-              <Text style={styles.pnLLabel}>Salaries</Text>
-              <Text style={styles.pnLValue}>₹{pnlSummary.salaries.toLocaleString('en-IN')}</Text>
-            </View>
-            <View style={styles.pnLRow}>
-              <Text style={styles.pnLLabel}>Office Expenses</Text>
-              <Text style={styles.pnLValue}>₹{pnlSummary.officeExp.toLocaleString('en-IN')}</Text>
-            </View>
-            <View style={styles.pnLRow}>
-              <Text style={styles.pnLLabel}>Miscellaneous</Text>
-              <Text style={styles.pnLValue}>₹{pnlSummary.misc.toLocaleString('en-IN')}</Text>
-            </View>
-            <View style={[styles.pnLRow, { borderBottomWidth: 0, paddingBottom: 0 }]}>
-              <Text style={[styles.pnLLabel, { fontWeight: '800' }]}>Total Expenses</Text>
-              <Text style={[styles.pnLValue, { color: Theme.colors.status.error, fontSize: 16 }]}>₹{pnlSummary.operatingExpenses.toLocaleString('en-IN')}</Text>
-            </View>
-          </View>
-
-          <View style={[styles.pnLCard, { borderColor: Theme.colors.primary, borderWidth: 2 }]}>
-            <Text style={[styles.pnLTitle, { color: Theme.colors.primary }]}>Statement Summary</Text>
-            <View style={styles.pnLRow}>
-              <Text style={styles.pnLLabel}>Gross Margin</Text>
-              <Text style={[styles.pnLValue, { color: pnlSummary.grossProfit >= 0 ? Theme.colors.status.success : Theme.colors.status.error }]}>₹{pnlSummary.grossProfit.toLocaleString('en-IN')}</Text>
-            </View>
-            <View style={styles.pnLTotalRow}>
-              <Text style={styles.pnLTotalLabel}>NET PROFIT / LOSS</Text>
-              <Text style={[styles.pnLTotalValue, { color: pnlSummary.netProfit >= 0 ? Theme.colors.status.success : Theme.colors.status.error }]}>
-                ₹{pnlSummary.netProfit.toLocaleString('en-IN')}
-              </Text>
-            </View>
-          </View>
-        </ScrollView>
-      )}
-
-      {/* Floating Add Button for Inflow/Outflow */}
-      {activeTab !== 'pnl' && (
-        <TouchableOpacity style={styles.fab} onPress={() => {
-          setFormType('OUTFLOW');
-          setFormCategory('Office Expense');
-          setFormMode('Cash');
-          setShowAddModal(true);
-        }}>
-          <Plus size={28} color="black" />
-        </TouchableOpacity>
-      )}
-
-      {/* Add Transaction Modal */}
-      <Modal visible={showAddModal} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Record Transaction</Text>
-              <TouchableOpacity onPress={() => setShowAddModal(false)}>
-                <X size={24} color={Theme.colors.text.secondary} />
+                <ChevronDown size={16} color={Theme.colors.text.secondary} />
               </TouchableOpacity>
+
+              {/* Periodicity Toggle */}
+              <View style={styles.periodSegmented}>
+                {PERIOD_OPTIONS.map((opt) => {
+                  const active = periodMode === opt.key;
+                  return (
+                    <TouchableOpacity
+                      key={opt.key}
+                      onPress={() => setPeriodMode(opt.key)}
+                      style={[styles.periodSegBtn, active && styles.periodSegBtnActive]}
+                    >
+                      <Text style={[styles.periodSegText, active && styles.periodSegTextActive]}>
+                        {opt.label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
             </View>
 
-            <ScrollView showsVerticalScrollIndicator={false}>
-              {/* Type Inflow/Outflow Selector */}
-              <View style={styles.typeSelector}>
-                <TouchableOpacity 
-                  style={[styles.typeOption, formType === 'INFLOW' && styles.typeOptionActive]} 
-                  onPress={() => {
-                    setFormType('INFLOW');
-                    setFormCategory('Sale');
-                  }}
-                >
-                  <Text style={[styles.tabText, formType === 'INFLOW' && styles.typeTextActive]}>INFLOW (Income)</Text>
-                </TouchableOpacity>
-                <TouchableOpacity 
-                  style={[styles.typeOption, formType === 'OUTFLOW' && styles.typeOptionActive]} 
-                  onPress={() => {
-                    setFormType('OUTFLOW');
-                    setFormCategory('Office Expense');
-                  }}
-                >
-                  <Text style={[styles.tabText, formType === 'OUTFLOW' && styles.typeTextActive]}>OUTFLOW (Expense)</Text>
-                </TouchableOpacity>
-              </View>
-
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>Category</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexDirection: 'row', gap: 6 }}>
-                  {categories.map(cat => (
-                    <TouchableOpacity 
-                      key={cat} 
-                      style={[styles.staffBtn, formCategory === cat && styles.staffBtnActive]} 
-                      onPress={() => setFormCategory(cat)}
+            {/* Quick Bank & Cash Account Chips */}
+            {quickBankCashAccounts.length > 0 && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 10 }}>
+                {quickBankCashAccounts.map((acc) => {
+                  const active = acc.ornate_id === selectedAccount?.ornate_id;
+                  return (
+                    <TouchableOpacity
+                      key={acc.ornate_id}
+                      onPress={() => setSelectedAccountId(acc.ornate_id)}
+                      style={[styles.chip, active && styles.chipActive]}
                     >
-                      <Text style={[styles.staffBtnText, formCategory === cat && styles.staffBtnTextActive]}>{cat}</Text>
+                      <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                        {acc.name}
+                      </Text>
                     </TouchableOpacity>
-                  ))}
-                </ScrollView>
+                  );
+                })}
+              </ScrollView>
+            )}
+          </View>
+
+          {/* Account Info Header Banner with Embedded MUI Sparkline */}
+          {selectedAccount && (
+            <View style={styles.bannerCard}>
+              <View style={{ flex: 1, minWidth: 200 }}>
+                <Text style={{ fontSize: 10, fontWeight: '800', color: Theme.colors.status.info, textTransform: 'uppercase' }}>
+                  {selectedAccount.group_name || selectedAccount.account_type || 'Ledger Account'}
+                </Text>
+                <Text style={{ fontSize: 18, fontWeight: '900', color: Theme.colors.text.primary, marginTop: 2 }}>
+                  {selectedAccount.name}
+                </Text>
+                <Text style={{ fontSize: 11, color: Theme.colors.text.muted, marginTop: 2 }}>
+                  Account ID: {selectedAccount.ornate_id} • Currency: INR (₹)
+                </Text>
               </View>
 
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>Payment Mode</Text>
-                <View style={{ flexDirection: 'row', gap: 6 }}>
-                  {['Cash', 'UPI/Bank', 'Card', 'Gold Exchange'].map(mode => (
-                    <TouchableOpacity 
-                      key={mode} 
-                      style={[styles.staffBtn, formMode === mode && styles.staffBtnActive, { flex: 1, justifyContent: 'center' }]} 
-                      onPress={() => setFormMode(mode as any)}
-                    >
-                      <Text style={[styles.staffBtnText, formMode === mode && styles.staffBtnTextActive]}>{mode}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              </View>
-
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>Amount (₹)</Text>
-                <View style={styles.inputWrapper}>
-                  <TextInput 
-                    style={styles.formInput} 
-                    keyboardType="numeric" 
-                    placeholder="0.00" 
-                    placeholderTextColor={Theme.colors.text.muted} 
-                    value={formAmount} 
-                    onChangeText={setFormAmount} 
-                  />
-                </View>
-              </View>
-
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>Gold Weight (g) - Optional</Text>
-                <View style={styles.inputWrapper}>
-                  <TextInput 
-                    style={styles.formInput} 
-                    keyboardType="numeric" 
-                    placeholder="0.000" 
-                    placeholderTextColor={Theme.colors.text.muted} 
-                    value={formGoldWeight} 
-                    onChangeText={setFormGoldWeight} 
-                  />
-                </View>
-              </View>
-
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>Description</Text>
-                <View style={styles.inputWrapper}>
-                  <TextInput 
-                    style={styles.formInput} 
-                    placeholder="Enter details..." 
-                    placeholderTextColor={Theme.colors.text.muted} 
-                    value={formDesc} 
-                    onChangeText={setFormDesc} 
-                  />
-                </View>
-              </View>
-
-              <View style={styles.formGroup}>
-                <Text style={styles.formLabel}>Recorded By (Staff)</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.staffScroll}>
-                  {employees.map(emp => (
-                    <TouchableOpacity 
-                      key={emp.name} 
-                      style={[styles.staffBtn, formStaff === emp.name && styles.staffBtnActive]} 
-                      onPress={() => setFormStaff(emp.name)}
-                    >
-                      <User size={12} color={formStaff === emp.name ? 'black' : Theme.colors.text.secondary} />
-                      <Text style={[styles.staffBtnText, formStaff === emp.name && styles.staffBtnTextActive]}>{emp.name}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
-              </View>
-
-              <TouchableOpacity 
-                style={[styles.saveBtn, saving && { opacity: 0.7 }]} 
-                onPress={handleSaveTransaction}
-                disabled={saving}
+              {/* Inline Compact Sparkline (Click to open Full Sparkline Analytics) */}
+              <TouchableOpacity
+                onPress={() => setShowGraphModal(true)}
+                activeOpacity={0.8}
+                style={{ width: 170, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 10, backgroundColor: Theme.colors.background, borderWidth: 1, borderColor: Theme.colors.border }}
               >
-                {saving ? <ActivityIndicator color={Theme.colors.text.black} /> : <Wallet size={20} color={Theme.colors.text.black} />}
-                <Text style={styles.saveBtnText}>Save Entry</Text>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 }}>
+                  <Text style={{ fontSize: 8, fontWeight: '800', color: Theme.colors.text.muted, textTransform: 'uppercase' }}>
+                    Balance Sparkline
+                  </Text>
+                  <BarChart3 size={10} color={Theme.colors.status.info} />
+                </View>
+                <SparkLineChart
+                  data={summaryResult.periods.map((p) => p.clBal)}
+                  labels={summaryResult.periods.map((p) => p.shortName)}
+                  area
+                  curve="natural"
+                  height={34}
+                  showHighlight
+                  showTooltip={false}
+                  color={Theme.colors.status.info}
+                />
               </TouchableOpacity>
-              <View style={{ height: 40 }} />
-            </ScrollView>
+
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+                <View style={{ alignItems: 'flex-end' }}>
+                  <Text style={{ fontSize: 10, color: Theme.colors.text.muted, fontWeight: '600' }}>
+                    Opening Balance (01-Apr-2026)
+                  </Text>
+                  <Text style={{ fontSize: 15, fontWeight: '900', color: Theme.colors.status.success, marginTop: 2 }}>
+                    ₹{formatDrCr(summaryResult.openingBalance)}
+                  </Text>
+                </View>
+
+                <View style={{ width: 1, height: 32, backgroundColor: Theme.colors.border }} />
+
+                <View style={{ alignItems: 'flex-end' }}>
+                  <Text style={{ fontSize: 10, color: Theme.colors.text.muted, fontWeight: '600' }}>
+                    Closing Book Balance
+                  </Text>
+                  <Text style={{ fontSize: 15, fontWeight: '900', color: Theme.colors.text.primary, marginTop: 2 }}>
+                    ₹{formatDrCr(summaryResult.closingBalance)}
+                  </Text>
+                </View>
+              </View>
+            </View>
+          )}
+
+          {/* Main Periodic Summary Grid */}
+          <View style={styles.tableContainer}>
+            {/* Table Header */}
+            <View style={styles.tableHeaderRow}>
+              <Text style={[styles.thCell, { width: 32, textAlign: 'center' }]}>#</Text>
+              <Text style={[styles.thCell, { flex: 1.3 }]}>Period</Text>
+              <Text style={[styles.thCell, { flex: 1.1, textAlign: 'right' }]}>Opening</Text>
+              <Text style={[styles.thCell, { flex: 1.1, textAlign: 'right', color: Theme.colors.status.success }]}>Debit (Dr)</Text>
+              <Text style={[styles.thCell, { flex: 1.1, textAlign: 'right', color: Theme.colors.status.error }]}>Credit (Cr)</Text>
+              <Text style={[styles.thCell, { flex: 1.2, textAlign: 'right' }]}>Closing</Text>
+              <Text style={[styles.thCell, { width: 64, textAlign: 'center' }]}>Zoom</Text>
+            </View>
+
+            {/* Period Rows */}
+            {summaryResult.periods.map((p) => {
+              const hasTxns = p.txns.length > 0;
+              return (
+                <TouchableOpacity
+                  key={p.index}
+                  onPress={() => setZoomPeriod(p)}
+                  activeOpacity={0.75}
+                  style={[styles.tableRow, !hasTxns && { opacity: 0.55 }]}
+                >
+                  <Text style={[styles.tdCell, { width: 32, textAlign: 'center', color: Theme.colors.text.muted }]}>
+                    {p.index + 1}
+                  </Text>
+
+                  <View style={{ flex: 1.3, flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: 6 }}>
+                    <Calendar size={12} color={Theme.colors.text.muted} />
+                    <View style={{ flex: 1 }}>
+                      <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '700', color: Theme.colors.text.primary }}>
+                        {p.name}
+                      </Text>
+                      {hasTxns && (
+                        <Text style={{ fontSize: 9, color: Theme.colors.text.muted }}>
+                          {p.txns.length} vouchers
+                        </Text>
+                      )}
+                    </View>
+                  </View>
+
+                  <Text numberOfLines={1} style={[styles.tdCell, { flex: 1.1, textAlign: 'right', color: Theme.colors.text.secondary }]}>
+                    {formatDrCr(p.opBal)}
+                  </Text>
+
+                  <Text numberOfLines={1} style={[styles.tdCell, { flex: 1.1, textAlign: 'right', fontWeight: '700', color: p.drAmt > 0 ? Theme.colors.status.success : Theme.colors.text.muted }]}>
+                    {formatIndianCurrency(p.drAmt)}
+                  </Text>
+
+                  <Text numberOfLines={1} style={[styles.tdCell, { flex: 1.1, textAlign: 'right', fontWeight: '700', color: p.crAmt > 0 ? Theme.colors.status.error : Theme.colors.text.muted }]}>
+                    {formatIndianCurrency(p.crAmt)}
+                  </Text>
+
+                  <Text numberOfLines={1} style={[styles.tdCell, { flex: 1.2, textAlign: 'right', fontWeight: '800', color: p.clBal >= 0 ? Theme.colors.text.primary : Theme.colors.status.error }]}>
+                    {formatDrCr(p.clBal)}
+                  </Text>
+
+                  <View style={{ width: 64, alignItems: 'center' }}>
+                    <TouchableOpacity onPress={() => setZoomPeriod(p)} style={styles.zoomRowBtn}>
+                      <ZoomIn size={12} color={Theme.colors.text.primary} />
+                      <Text style={{ fontSize: 10, fontWeight: '800', color: Theme.colors.text.primary }}>Zoom</Text>
+                    </TouchableOpacity>
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
+
+            {/* Grand Totals Footer */}
+            <View style={styles.tableFooterRow}>
+              <Text style={[styles.tdCell, { width: 32 }]} />
+              <Text style={[styles.tdCell, { flex: 1.3, fontWeight: '900', color: Theme.colors.text.primary }]}>
+                GRAND TOTAL
+              </Text>
+              <Text style={[styles.tdCell, { flex: 1.1, textAlign: 'right', color: Theme.colors.text.muted }]}>
+                —
+              </Text>
+              <Text numberOfLines={1} style={[styles.tdCell, { flex: 1.1, textAlign: 'right', fontWeight: '900', color: Theme.colors.status.success }]}>
+                {formatIndianCurrency(summaryResult.totalDr)}
+              </Text>
+              <Text numberOfLines={1} style={[styles.tdCell, { flex: 1.1, textAlign: 'right', fontWeight: '900', color: Theme.colors.status.error }]}>
+                {formatIndianCurrency(summaryResult.totalCr)}
+              </Text>
+              <Text numberOfLines={1} style={[styles.tdCell, { flex: 1.2, textAlign: 'right', fontWeight: '900', color: Theme.colors.text.primary }]}>
+                {formatDrCr(summaryResult.closingBalance)}
+              </Text>
+              <View style={{ width: 64 }} />
+            </View>
           </View>
-        </View>
-      </Modal>
+
+          <Text style={{ fontSize: 11, color: Theme.colors.text.muted, textAlign: 'center', marginTop: 4 }}>
+            Tip: Tap any period row to inspect Expenses breakdown, Opposite Accounts daybook, and Cash Flow charts.
+          </Text>
+        </ScrollView>
+      ) : (
+        /* ------------------------------------------------------------------ */
+        /*  VIEW 2 & 3: ALL VOUCHERS DAYBOOK & CHART OF ACCOUNTS              */
+        /* ------------------------------------------------------------------ */
+        <>
+          <View style={{ paddingHorizontal: 16, paddingBottom: 8, gap: 10 }}>
+            <View style={styles.searchBox}>
+              <Search size={16} color={Theme.colors.text.muted} />
+              <TextInput
+                style={styles.searchInput}
+                placeholder={
+                  activeTab === 'vouchers'
+                    ? 'Search voucher #, account, opposite account, reference...'
+                    : 'Search account name, city, phone...'
+                }
+                placeholderTextColor={Theme.colors.text.muted}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+              />
+            </View>
+
+            {activeTab === 'vouchers' ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <TouchableOpacity
+                  onPress={() => setSelectedVoucherType('ALL')}
+                  style={[styles.chip, selectedVoucherType === 'ALL' && styles.chipActive]}
+                >
+                  <Text style={[styles.chipText, selectedVoucherType === 'ALL' && styles.chipTextActive]}>ALL VOUCHERS</Text>
+                </TouchableOpacity>
+                {voucherTypes.map((t) => (
+                  <TouchableOpacity
+                    key={t}
+                    onPress={() => setSelectedVoucherType(t === selectedVoucherType ? 'ALL' : t)}
+                    style={[styles.chip, selectedVoucherType === t && styles.chipActive]}
+                  >
+                    <Text style={[styles.chipText, selectedVoucherType === t && styles.chipTextActive]}>{t}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            ) : (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <TouchableOpacity
+                  onPress={() => setSelectedGroup('ALL')}
+                  style={[styles.chip, selectedGroup === 'ALL' && styles.chipActive]}
+                >
+                  <Text style={[styles.chipText, selectedGroup === 'ALL' && styles.chipTextActive]}>ALL GROUPS</Text>
+                </TouchableOpacity>
+                {accountGroups.map((g) => (
+                  <TouchableOpacity
+                    key={g}
+                    onPress={() => setSelectedGroup(g === selectedGroup ? 'ALL' : g)}
+                    style={[styles.chip, selectedGroup === g && styles.chipActive]}
+                  >
+                    <Text style={[styles.chipText, selectedGroup === g && styles.chipTextActive]}>{g}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            )}
+          </View>
+
+          {activeTab === 'vouchers' ? (
+            <FlatList
+              data={filteredTransactions}
+              keyExtractor={(item) => String(item.id)}
+              refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Theme.colors.text.primary} />}
+              contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40, gap: 8 }}
+              renderItem={({ item }) => (
+                <View style={styles.transRow}>
+                  <View style={{ flex: 1, marginRight: 12 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <Text style={{ fontSize: 13, fontWeight: '800', color: Theme.colors.text.primary }}>
+                        {item.account_name}
+                      </Text>
+                      <Badge variant="outline" className="border-border bg-muted/40 px-1.5 py-0">
+                        <Text style={{ fontSize: 9, fontWeight: '800', color: Theme.colors.text.primary }}>
+                          {item.voucher_type_name || item.voucher_type}
+                        </Text>
+                      </Badge>
+                    </View>
+                    <Text style={{ fontSize: 11, color: Theme.colors.text.muted, marginTop: 3 }}>
+                      Voucher: {item.voucher_no.trim()} • {item.voucher_date} • Vs: {item.oppAccount}
+                      {item.reference ? ` • Ref: ${item.reference}` : ''}
+                    </Text>
+                  </View>
+
+                  <View style={{ alignItems: 'flex-end' }}>
+                    {Number(item.credit_amount) > 0 ? (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <ArrowUpRight size={13} color={Theme.colors.status.error} />
+                        <Text style={{ fontSize: 14, fontWeight: '900', color: Theme.colors.status.error }}>
+                          ₹{formatIndianCurrency(Number(item.credit_amount))} Cr
+                        </Text>
+                      </View>
+                    ) : (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <ArrowDownLeft size={13} color={Theme.colors.status.success} />
+                        <Text style={{ fontSize: 14, fontWeight: '900', color: Theme.colors.status.success }}>
+                          ₹{formatIndianCurrency(Number(item.debit_amount))} Dr
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                </View>
+              )}
+              ListEmptyComponent={
+                <View style={{ padding: 40, alignItems: 'center' }}>
+                  <FileText size={36} color={Theme.colors.border} />
+                  <Text style={{ color: Theme.colors.text.muted, marginTop: 10, fontSize: 13, fontWeight: '600' }}>
+                    No vouchers found matching search
+                  </Text>
+                </View>
+              }
+            />
+          ) : (
+            <FlatList
+              data={filteredAccounts}
+              keyExtractor={(item) => String(item.id)}
+              refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Theme.colors.text.primary} />}
+              contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 40, gap: 8 }}
+              renderItem={({ item }) => (
+                <TouchableOpacity
+                  onPress={() => {
+                    setSelectedAccountId(item.ornate_id);
+                    setActiveTab('summary');
+                  }}
+                  style={styles.transRow}
+                >
+                  <View style={{ flex: 1, marginRight: 12 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <Text style={{ fontSize: 13, fontWeight: '800', color: Theme.colors.text.primary }}>
+                        {item.name}
+                      </Text>
+                      <Badge variant="outline" className="border-border bg-muted/40 px-1.5 py-0">
+                        <Text style={{ fontSize: 9, fontWeight: '800', color: Theme.colors.text.primary }}>
+                          {item.group_name || item.account_type || 'Ledger'}
+                        </Text>
+                      </Badge>
+                    </View>
+                    <Text style={{ fontSize: 11, color: Theme.colors.text.muted, marginTop: 3 }}>
+                      ID: {item.ornate_id}
+                      {item.city ? ` • ${item.city}` : ''}
+                      {item.gstin ? ` • GSTIN: ${item.gstin}` : ''}
+                      {' • Tap to open Bank Book'}
+                    </Text>
+                  </View>
+
+                  <View style={{ alignItems: 'flex-end' }}>
+                    <Text style={{ fontSize: 14, fontWeight: '900', color: Number(item.current_balance) >= 0 ? Theme.colors.status.success : Theme.colors.status.error }}>
+                      ₹{formatDrCr(Number(item.current_balance) || 0)}
+                    </Text>
+                    <Text style={{ fontSize: 9, color: Theme.colors.text.muted, marginTop: 2 }}>
+                      Opening: ₹{formatDrCr(Number(item.opening_balance) || 0)}
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              )}
+              ListEmptyComponent={
+                <View style={{ padding: 40, alignItems: 'center' }}>
+                  <Building2 size={36} color={Theme.colors.border} />
+                  <Text style={{ color: Theme.colors.text.muted, marginTop: 10, fontSize: 13, fontWeight: '600' }}>
+                    No ledger accounts found matching search
+                  </Text>
+                </View>
+              }
+            />
+          )}
+        </>
+      )}
+
+      {/* Modals */}
+      <AccountPickerModal
+        visible={showAccountPicker}
+        accounts={accounts}
+        selectedAccountId={selectedAccount?.ornate_id || 2}
+        onSelect={setSelectedAccountId}
+        onClose={() => setShowAccountPicker(false)}
+      />
+
+      <PeriodicGraphModal
+        visible={showGraphModal}
+        accountName={selectedAccount?.name || 'HDFC BANK -6619'}
+        periods={summaryResult.periods}
+        onClose={() => setShowGraphModal(false)}
+      />
+
+      <ZoomPeriodModal
+        visible={!!zoomPeriod}
+        accountName={selectedAccount?.name || 'HDFC BANK -6619'}
+        period={zoomPeriod}
+        allExpenses={expenses}
+        onExportPeriodCsv={handleExportPeriodCsv}
+        onClose={() => setZoomPeriod(null)}
+      />
     </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: Theme.colors.background,
+  },
+  header: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: Theme.colors.border,
+    backgroundColor: Theme.colors.surface,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  backBtn: {
+    padding: 8,
+    borderRadius: 8,
+    backgroundColor: Theme.colors.background,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+  },
+  title: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: Theme.colors.text.primary,
+  },
+  iconBtn: {
+    padding: 8,
+    borderRadius: 8,
+    backgroundColor: Theme.colors.background,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+  },
+  graphBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: Theme.colors.background,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+  },
+  graphBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: Theme.colors.text.primary,
+  },
+  exportBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: Theme.colors.text.primary,
+  },
+  exportBtnText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: Theme.colors.text.black,
+  },
+  tabsRow: {
+    flexDirection: 'row',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  tabBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: Theme.colors.surface,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+  },
+  tabBtnActive: {
+    backgroundColor: Theme.colors.text.primary,
+    borderColor: Theme.colors.text.primary,
+  },
+  tabBtnText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Theme.colors.text.secondary,
+  },
+  tabBtnTextActive: {
+    color: Theme.colors.text.black,
+  },
+  controlsCard: {
+    backgroundColor: Theme.colors.surface,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    borderRadius: 14,
+    padding: 12,
+  },
+  accountSelectorBtn: {
+    flex: 1,
+    minWidth: 230,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: Theme.colors.background,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 8,
+  },
+  periodSegmented: {
+    flexDirection: 'row',
+    backgroundColor: Theme.colors.background,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    padding: 3,
+    gap: 2,
+  },
+  periodSegBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 7,
+  },
+  periodSegBtnActive: {
+    backgroundColor: Theme.colors.text.primary,
+  },
+  periodSegText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Theme.colors.text.secondary,
+  },
+  periodSegTextActive: {
+    color: Theme.colors.text.black,
+    fontWeight: '800',
+  },
+  bannerCard: {
+    backgroundColor: Theme.colors.surface,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    borderRadius: 14,
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  tableContainer: {
+    backgroundColor: Theme.colors.surface,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    borderRadius: 14,
+    overflow: 'hidden',
+  },
+  tableHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Theme.colors.background,
+    borderBottomWidth: 1,
+    borderBottomColor: Theme.colors.border,
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+  },
+  thCell: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: Theme.colors.text.secondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  tableRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: Theme.colors.border,
+  },
+  tdCell: {
+    fontSize: 12,
+    color: Theme.colors.text.primary,
+    paddingRight: 4,
+  },
+  zoomRowBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: Theme.colors.background,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+  },
+  tableFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: Theme.colors.background,
+    borderTopWidth: 2,
+    borderTopColor: Theme.colors.border,
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+  },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: Theme.colors.surface,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    height: 40,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: Theme.colors.text.primary,
+  },
+  chip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    backgroundColor: Theme.colors.background,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    marginRight: 6,
+  },
+  chipActive: {
+    backgroundColor: Theme.colors.text.primary,
+    borderColor: Theme.colors.text.primary,
+  },
+  chipText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: Theme.colors.text.secondary,
+  },
+  chipTextActive: {
+    color: Theme.colors.text.black,
+  },
+  transRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: Theme.colors.surface,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
+    borderRadius: 12,
+    padding: 13,
+  },
+});

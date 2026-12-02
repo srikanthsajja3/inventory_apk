@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { StyleSheet, View, Text, FlatList, TextInput, TouchableOpacity, ActivityIndicator, Alert, Modal, ScrollView, Image, Platform, BackHandler, useWindowDimensions } from 'react-native';
-import { Search, Plus, Package, RefreshCcw, QrCode, X, Folder, ChevronRight, ArrowLeft, Trash2, Move, Edit2, ImageIcon, CheckCircle2, Circle, ListFilter, CheckSquare, LayoutGrid, List, MapPin, Camera, MoreVertical, Sparkles, Crop } from 'lucide-react-native';
+import { Search, Plus, Package, RefreshCcw, QrCode, X, Folder, ChevronRight, ArrowLeft, Trash2, Move, Edit2, ImageIcon, CheckCircle2, Circle, ListFilter, CheckSquare, LayoutGrid, List, MapPin, Camera, MoreVertical, Sparkles, Crop, Coins, Keyboard } from 'lucide-react-native';
 import QRCode from 'react-native-qrcode-svg';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import { supabase } from '../../supabase';
@@ -16,6 +16,18 @@ import { SCREEN_WIDTH } from '../utils/scaling';
 import { useJewelryCalc } from '../hooks/useJewelryCalc';
 import { deleteImagesInBulk } from '../utils/images';
 import { CacheService } from '../services/cacheService';
+import { 
+  Badge, 
+  Breadcrumb, 
+  BreadcrumbList, 
+  BreadcrumbItem, 
+  BreadcrumbLink, 
+  BreadcrumbPage, 
+  BreadcrumbSeparator,
+  Kbd,
+  KbdGroup, 
+} from '../components/ui';
+import { categoryStore } from '../services/categoryStore';
 
 const styles = StyleSheet.create({
   container: {
@@ -721,7 +733,14 @@ const EXHIBITION_FOLDER = {
   parent_id: null as string | null
 };
 
-export default function InventoryScreen({ onEstimation }: { onEstimation: (item: any) => void }) {
+export interface InventoryScreenProps {
+  onEstimation: (item: any) => void;
+  selectedFolder?: any;
+  onSelectFolder?: (folder: any) => void;
+  onStatsChange?: (stats: { folders: number; items: number; totalValue: number }) => void;
+}
+
+export default function InventoryScreen({ onEstimation, selectedFolder, onSelectFolder, onStatsChange }: InventoryScreenProps) {
   const { width: windowWidth } = useWindowDimensions();
   const [containerWidth, setContainerWidth] = useState<number>(() => {
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
@@ -743,6 +762,8 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
     }
   }, [windowWidth]);
 
+  const searchInputRef = React.useRef<TextInput>(null);
+
   const [items, setItems] = useState<any[]>([]);
   const [folders, setFolders] = useState<any[]>([]);
   const [statsItems, setStatsItems] = useState<any[]>([]);
@@ -758,8 +779,22 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
   const [selectedLocation, setSelectedLocation] = useState<string>('All Locations');
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [showShortcutsModal, setShowShortcutsModal] = useState(false);
   const [currentFolder, setCurrentFolder] = useState<any>(null);
   const [history, setHistory] = useState<any[]>([]);
+  const lastSelectedFolderPropRef = React.useRef(selectedFolder);
+
+  useEffect(() => {
+    // Only synchronize if the prop change was initiated from outside (e.g. Sidebar)
+    if (selectedFolder !== undefined && selectedFolder !== lastSelectedFolderPropRef.current) {
+      lastSelectedFolderPropRef.current = selectedFolder;
+      if (selectedFolder === null) {
+        setHistory([]);
+      }
+      setCurrentFolder(selectedFolder);
+    }
+  }, [selectedFolder]);
+
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   
   const [activeIds, setActiveIds] = useState<Set<string>>(new Set());
@@ -770,6 +805,8 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
   const scrollTimer = React.useRef<any>(null);
   const sequentialTimer = React.useRef<any>(null);
   const isFetching = React.useRef(false);
+  const activeRequestId = React.useRef(0);
+  const inMemoryFolderCache = React.useRef(new Map<string, { items: any[]; folders: any[]; stats: any[] }>());
 
   const viewabilityConfig = React.useRef({
     itemVisiblePercentThreshold: 0,
@@ -859,22 +896,8 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
   }, []);
 
   const getCategoryPath = React.useCallback((categoryId: string | null): string => {
-    if (!categoryId) return 'Root';
-    const path: string[] = [];
-    let currentId: string | null = categoryId;
-    
-    while (currentId) {
-      const cat = allCategories.find(c => c.id === currentId);
-      if (cat) {
-        path.unshift(cat.name);
-        currentId = cat.parent_id;
-      } else {
-        currentId = null;
-      }
-    }
-    
-    return path.join(' > ');
-  }, [allCategories]);
+    return categoryStore.getCategoryPath(categoryId);
+  }, []);
 
   const performGlobalSearch = React.useCallback(async (query: string) => {
     if (!query.trim()) {
@@ -978,30 +1001,54 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
   }, []);
 
   const fetchContents = React.useCallback(async (skipCache = false) => {
-    if (isFetching.current) return;
+    const requestId = ++activeRequestId.current;
+    const parentId = currentFolder ? currentFolder.id : null;
+    const isVirtual = parentId === 'virtual-exhibition';
+    const cacheKey = parentId || 'root';
+
+    // 0. SYNCHRONOUS IN-MEMORY FAST PATH: 0ms Instant Switch
+    const memoryCached = inMemoryFolderCache.current.get(cacheKey);
+    if (memoryCached && !skipCache && !isVirtual && selectedLocation === 'All Locations') {
+      setItems(memoryCached.items);
+      setFolders(memoryCached.folders);
+      setStatsItems(memoryCached.stats);
+      setHasMoreItems(memoryCached.items.length >= PAGE_SIZE);
+      setLoading(false);
+    } else {
+      // Clear out the previous folder's items immediately so they never leak into the destination!
+      setItems([]);
+      setFolders([]);
+      setStatsItems([]);
+      setLoading(true);
+    }
+
     try {
       isFetching.current = true;
-      const parentId = currentFolder ? currentFolder.id : null;
-      const isVirtual = parentId === 'virtual-exhibition';
 
-      // 1. FAST PATH: Instant display from local storage
-      if (!skipCache && !isVirtual && selectedLocation === 'All Locations') {
+      // 1. Storage cache fallback (if not in memory yet)
+      if (!memoryCached && !skipCache && !isVirtual && selectedLocation === 'All Locations') {
         const [cachedItems, cachedFolders, cachedStats] = await Promise.all([
           CacheService.getFolderItems(parentId),
           parentId ? Promise.resolve(null) : CacheService.getCategories(),
           CacheService.getFolderStats(parentId),
         ]);
 
+        if (requestId !== activeRequestId.current) return;
+
         if (cachedItems && cachedItems.length > 0) {
+          const foldersToSet = cachedFolders || [];
+          const statsToSet = cachedStats || [];
           setItems(cachedItems);
-          if (cachedStats) setStatsItems(cachedStats);
-          if (cachedFolders) setFolders(cachedFolders);
+          if (cachedStats) setStatsItems(statsToSet);
+          if (cachedFolders) setFolders(foldersToSet);
+          setHasMoreItems(cachedItems.length >= PAGE_SIZE);
           setLoading(false); // Screen appears immediately
-        } else {
-          setLoading(true);
+          inMemoryFolderCache.current.set(cacheKey, {
+            items: cachedItems,
+            folders: foldersToSet,
+            stats: statsToSet,
+          });
         }
-      } else {
-        setLoading(true);
       }
 
       setItemsPage(0);
@@ -1016,6 +1063,7 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
             : supabase.from('categories').select('*').is('parent_id', null).order('name')
       ]);
 
+      if (requestId !== activeRequestId.current) return;
       if (catRes.error) throw catRes.error;
 
       const timerHours = settingsRes.data?.find(s => s.key === 'exhibition_timer_hours')?.value || 24;
@@ -1036,6 +1084,7 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
           exItemsQuery.order('name', { ascending: true }).range(0, PAGE_SIZE - 1)
         ]);
 
+        if (requestId !== activeRequestId.current) return;
         if (statsRes.error) throw statsRes.error;
         if (itemsRes.error) throw itemsRes.error;
 
@@ -1056,12 +1105,21 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
           return now - addedAt < timerMs;
         });
 
+        if (requestId !== activeRequestId.current) return;
+
         setFolders([]);
         setStatsItems(activeStatsItems);
         setItems(activeItems);
         setHasMoreItems((itemsRes.data || []).length === PAGE_SIZE);
+        inMemoryFolderCache.current.set(cacheKey, {
+          items: activeItems,
+          folders: [],
+          stats: activeStatsItems,
+        });
         return;
       }
+
+      if (requestId !== activeRequestId.current) return;
 
       const rawFolders = catRes.data || [];
       const combinedFolders: any[] = rawFolders.map((f: any) => ({ ...f }));
@@ -1090,6 +1148,7 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
         itemsQuery.order('name', { ascending: true }).range(0, PAGE_SIZE - 1)
       ]);
 
+      if (requestId !== activeRequestId.current) return;
       if (statsRes.error) throw statsRes.error;
       if (itemsRes.error) throw itemsRes.error;
 
@@ -1111,12 +1170,19 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
         return true;
       });
 
+      if (requestId !== activeRequestId.current) return;
+
       setStatsItems(filteredStatsItems);
       setItems(filteredPageItems);
       setHasMoreItems((itemsRes.data || []).length === PAGE_SIZE);
 
-      // Save to local cache for instant future loads
+      // Save to in-memory cache and local storage for instant future loads
       if (!isVirtual && selectedLocation === 'All Locations') {
+        inMemoryFolderCache.current.set(cacheKey, {
+          items: filteredPageItems,
+          folders: combinedFolders,
+          stats: filteredStatsItems,
+        });
         CacheService.setFolderItems(parentId, filteredPageItems);
         CacheService.setFolderStats(parentId, filteredStatsItems);
         if (!parentId) {
@@ -1124,10 +1190,13 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
         }
       }
     } catch (error: any) { 
+      if (requestId !== activeRequestId.current) return;
       console.error('Fetch Error:', error.message || error); 
     } finally { 
-      setLoading(false); 
-      isFetching.current = false;
+      if (requestId === activeRequestId.current) {
+        setLoading(false); 
+        isFetching.current = false;
+      }
     }
   }, [currentFolder, selectedLocation, allCategories]);
 
@@ -1298,9 +1367,16 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
 
         // Handle folder navigation state
         if (event.state && event.state.type === 'folder') {
-          setCurrentFolder(event.state.folder || null);
+          const target = event.state.folder || null;
+          lastSelectedFolderPropRef.current = target;
+          setCurrentFolder(target);
+          onSelectFolder?.(target);
         } else if (!event.state) {
-          if (!folderId) setCurrentFolder(null);
+          if (!folderId) {
+            lastSelectedFolderPropRef.current = null;
+            setCurrentFolder(null);
+            onSelectFolder?.(null);
+          }
         }
       };
       window.addEventListener('popstate', handlePopState);
@@ -1313,27 +1389,32 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
     setSelectedItem(null);
     setIsModalVisible(false);
 
-    const newHistory = [...history];
-    const prevFolder = newHistory.pop();
-    setHistory(newHistory);
-    setCurrentFolder(prevFolder || null);
-    
-    if (Platform.OS === 'web') {
-      const url = new URL(window.location.href);
-      url.searchParams.set('tab', 'inventory');
-      if (prevFolder?.id) {
-        url.searchParams.set('folderId', prevFolder.id);
-      } else {
-        url.searchParams.delete('folderId');
+    setHistory(prevHistory => {
+      const newHistory = [...prevHistory];
+      const prevFolder = newHistory.length > 0 ? (newHistory.pop() || null) : null;
+      
+      lastSelectedFolderPropRef.current = prevFolder;
+      setCurrentFolder(prevFolder);
+      onSelectFolder?.(prevFolder);
+
+      if (Platform.OS === 'web') {
+        const url = new URL(window.location.href);
+        url.searchParams.set('tab', 'inventory');
+        if (prevFolder?.id) {
+          url.searchParams.set('folderId', prevFolder.id);
+        } else {
+          url.searchParams.delete('folderId');
+        }
+        url.searchParams.delete('itemId');
+        window.history.pushState(
+          { type: 'folder', folderId: prevFolder?.id || null, folder: prevFolder || null, tab: 'inventory' },
+          '',
+          url.search
+        );
       }
-      url.searchParams.delete('itemId');
-      window.history.pushState(
-        { type: 'folder', folderId: prevFolder?.id || null, folder: prevFolder || null, tab: 'inventory' },
-        '',
-        url.search
-      );
-    }
-  }, [history]);
+      return newHistory;
+    });
+  }, [onSelectFolder]);
 
   useEffect(() => {
     const onBackPress = () => {
@@ -1430,6 +1511,10 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
     return { folders: folders.length, items: statsItems.length, totalValue: totalValue };
   }, [statsItems, folders.length, masterRates, calculateEstimation, role]);
 
+  React.useEffect(() => {
+    onStatsChange?.(stats);
+  }, [stats, onStatsChange]);
+
   const addToExhibition = async (sku: string) => {
     try {
       setLoading(true);
@@ -1455,15 +1540,17 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
   };
 
   const navigateToFolder = React.useCallback((folder: any) => {
+    lastSelectedFolderPropRef.current = folder;
     setHistory(prev => [...prev, currentFolder]);
     setCurrentFolder(folder);
+    onSelectFolder?.(folder);
     if (Platform.OS === 'web') {
       const url = new URL(window.location.href);
       url.searchParams.set('tab', 'inventory');
       url.searchParams.set('folderId', folder.id);
       window.history.pushState({ type: 'folder', folderId: folder.id, folder, tab: 'inventory' }, '', url.search);
     }
-  }, [currentFolder]);
+  }, [currentFolder, onSelectFolder]);
 
   const showQR = React.useCallback((item: any) => { setSelectedItem(item); setQrModalVisible(true); }, []);
 
@@ -1602,6 +1689,90 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
     });
   }, [items, search, selectedLocation]);
 
+  const selectAllOrNone = React.useCallback(() => {
+    const allVisible = search ? globalSearchResults : [...folders, ...filteredItemsList];
+    const allIds = allVisible.map(i => i.id);
+    setSelectedIds(prev => {
+      if (prev.size === allIds.length && allIds.length > 0) {
+        return new Set();
+      }
+      return new Set(allIds);
+    });
+    setSelectionMode(true);
+  }, [search, globalSearchResults, folders, filteredItemsList]);
+
+  useEffect(() => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const handleKeyDown = (e: KeyboardEvent) => {
+        const isInput = document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA';
+        const isMac = /Mac/i.test(navigator.platform);
+        const modKey = isMac ? e.metaKey : e.ctrlKey;
+
+        // Ctrl+A / ⌘A -> Select All
+        if (modKey && e.key.toLowerCase() === 'a') {
+          if (!isInput) {
+            e.preventDefault();
+            selectAllOrNone();
+          }
+        }
+        // Ctrl+K / ⌘K -> Focus Search
+        else if (modKey && e.key.toLowerCase() === 'k') {
+          e.preventDefault();
+          searchInputRef.current?.focus();
+        }
+        // / -> Focus Search (when not in input)
+        else if (e.key === '/' && !isInput) {
+          e.preventDefault();
+          searchInputRef.current?.focus();
+        }
+        // Delete or Backspace -> Bulk Delete (when items selected and not in input)
+        else if ((e.key === 'Delete' || e.key === 'Backspace') && !isInput) {
+          if (selectionMode && selectedIds.size > 0) {
+            e.preventDefault();
+            handleBulkDelete();
+          }
+        }
+        // Escape -> Cancel selection, clear search, or navigate back
+        else if (e.key === 'Escape') {
+          if (showShortcutsModal) {
+            e.preventDefault();
+            setShowShortcutsModal(false);
+          } else if (selectionMode) {
+            e.preventDefault();
+            cancelSelection();
+          } else if (search) {
+            e.preventDefault();
+            setSearch('');
+            searchInputRef.current?.blur();
+          } else if (currentFolder) {
+            e.preventDefault();
+            navigateBack();
+          }
+        }
+        // Enter -> If typing in search, blur to focus list
+        else if (e.key === 'Enter') {
+          if (isInput) {
+            (document.activeElement as HTMLElement)?.blur?.();
+          }
+        }
+        // N -> Add item or folder (admin or inventory)
+        else if (e.key.toLowerCase() === 'n' && !modKey && !isInput) {
+          if (role === 'admin' || role === 'inventory') {
+            e.preventDefault();
+            openAddModal();
+          }
+        }
+        // ? -> Open keyboard shortcuts guide
+        else if (e.key === '?' && !isInput) {
+          e.preventDefault();
+          setShowShortcutsModal(prev => !prev);
+        }
+      };
+      window.addEventListener('keydown', handleKeyDown);
+      return () => window.removeEventListener('keydown', handleKeyDown);
+    }
+  }, [selectionMode, selectedIds, search, currentFolder, selectAllOrNone, handleBulkDelete, cancelSelection, navigateBack, role, openAddModal, showShortcutsModal]);
+
   const horizontalPadding = Theme.spacing.md * 2; // 32
   const gridGap = Theme.spacing.sm; // 8
   const availableGridWidth = Math.max(300, containerWidth - horizontalPadding);
@@ -1688,13 +1859,58 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
       }}
     >
       <View style={styles.header}>
-        <View style={styles.headerTitleRow}>
-          {currentFolder && <TouchableOpacity onPress={navigateBack} style={styles.backBtn}><ArrowLeft size={24} color={Theme.colors.text.primary} /></TouchableOpacity>}
-          <View>
-            <Text style={styles.title}>{currentFolder ? currentFolder.name : 'Home'}</Text>
-            <Text style={styles.subtitle}>
-              {`${folders.length} Folders • ${items.length} Items`}
-            </Text>
+        <View style={{ flex: 1, gap: 4 }}>
+          {currentFolder && (
+            <View style={{ marginBottom: 4 }}>
+              <Breadcrumb>
+                <BreadcrumbList>
+                  <BreadcrumbItem>
+                    <BreadcrumbLink onPress={() => {
+                      lastSelectedFolderPropRef.current = null;
+                      setHistory([]);
+                      setCurrentFolder(null);
+                      onSelectFolder?.(null);
+                    }}>
+                      All Folders
+                    </BreadcrumbLink>
+                  </BreadcrumbItem>
+                  {history.filter(Boolean).map((hFolder, idx) => (
+                    <React.Fragment key={hFolder.id || idx}>
+                      <BreadcrumbSeparator />
+                      <BreadcrumbItem>
+                        <BreadcrumbLink onPress={() => {
+                          const newHist = history.slice(0, idx);
+                          lastSelectedFolderPropRef.current = hFolder;
+                          setHistory(newHist);
+                          setCurrentFolder(hFolder);
+                          onSelectFolder?.(hFolder);
+                        }}>
+                          {hFolder.name}
+                        </BreadcrumbLink>
+                      </BreadcrumbItem>
+                    </React.Fragment>
+                  ))}
+                  <BreadcrumbSeparator />
+                  <BreadcrumbItem>
+                    <BreadcrumbPage>{currentFolder.name}</BreadcrumbPage>
+                  </BreadcrumbItem>
+                </BreadcrumbList>
+              </Breadcrumb>
+            </View>
+          )}
+
+          <View style={styles.headerTitleRow}>
+            {currentFolder && (
+              <TouchableOpacity onPress={navigateBack} style={styles.backBtn}>
+                <ArrowLeft size={20} color={Theme.colors.text.primary} />
+              </TouchableOpacity>
+            )}
+            <View>
+              <Text style={styles.title}>{currentFolder ? currentFolder.name : 'Home'}</Text>
+              <Text style={styles.subtitle}>
+                {`${folders.length} Folders • ${items.length} Items`}
+              </Text>
+            </View>
           </View>
         </View>
         <View style={styles.headerActions}>
@@ -1712,34 +1928,126 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
           <TouchableOpacity onPress={() => setViewMode(viewMode === 'grid' ? 'list' : 'grid')} style={styles.refreshButton}>{viewMode === 'grid' ? <List size={20} color={Theme.colors.text.primary} /> : <LayoutGrid size={20} color={Theme.colors.text.primary} />}</TouchableOpacity>
           <TouchableOpacity onPress={toggleSelectionMode} style={[styles.refreshButton, selectionMode && styles.activeSelectionBtn]}><CheckSquare size={20} color={selectionMode ? Theme.colors.text.black : Theme.colors.text.primary} /></TouchableOpacity>
           <TouchableOpacity onPress={() => fetchContents(true)} style={styles.refreshButton}><RefreshCcw size={20} color={Theme.colors.text.primary} /></TouchableOpacity>
+          {Platform.OS === 'web' && (
+            <TouchableOpacity onPress={() => setShowShortcutsModal(true)} style={styles.refreshButton} accessibilityLabel="Keyboard Shortcuts">
+              <Keyboard size={18} color={Theme.colors.text.secondary} />
+            </TouchableOpacity>
+          )}
           {(role === 'admin' || role === 'inventory') && <TouchableOpacity style={styles.addButton} onPress={openAddModal}><Plus size={24} color={Theme.colors.text.black} /></TouchableOpacity>}
         </View>
       </View>
 
-      <View style={styles.summaryBar}>
-        <View style={styles.summaryItem}><Text style={styles.summaryLabel}>Folders</Text><Text style={styles.summaryValue}>{stats.folders}</Text></View>
-        <View style={styles.summaryDivider} />
-        <View style={styles.summaryItem}><Text style={styles.summaryLabel}>Items</Text><Text style={styles.summaryValue}>{stats.items}</Text></View>
-        {role === 'admin' && (
-          <>
-            <View style={styles.summaryDivider} />
-            <View style={styles.summaryItem}><Text style={styles.summaryLabel}>Total Value</Text><Text style={styles.summaryValue}>₹{stats.totalValue.toLocaleString()}</Text></View>
-          </>
-        )}
-      </View>
+      {!onStatsChange && (
+        <View style={{ flexDirection: 'row', gap: 8, marginHorizontal: 16, marginBottom: 10, marginTop: 4 }}>
+          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: Theme.colors.surface, borderWidth: 1, borderColor: Theme.colors.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 }}>
+            <View>
+              <Text style={{ fontSize: 10, fontWeight: '700', color: Theme.colors.text.secondary, textTransform: 'uppercase' }}>Folders</Text>
+              <Text style={{ fontSize: 15, fontWeight: '900', color: Theme.colors.text.primary }}>{stats.folders}</Text>
+            </View>
+            <Folder size={18} color={Theme.colors.primary} />
+          </View>
+
+          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: Theme.colors.surface, borderWidth: 1, borderColor: Theme.colors.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 }}>
+            <View>
+              <Text style={{ fontSize: 10, fontWeight: '700', color: Theme.colors.text.secondary, textTransform: 'uppercase' }}>Items</Text>
+              <Text style={{ fontSize: 15, fontWeight: '900', color: Theme.colors.text.primary }}>{stats.items}</Text>
+            </View>
+            <Package size={18} color={Theme.colors.primary} />
+          </View>
+
+          {role === 'admin' && (
+            <View style={{ flex: 1.5, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: Theme.colors.surface, borderWidth: 1, borderColor: Theme.colors.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 }}>
+              <View>
+                <Text style={{ fontSize: 10, fontWeight: '700', color: Theme.colors.text.secondary, textTransform: 'uppercase' }}>Total Value</Text>
+                <Text style={{ fontSize: 15, fontWeight: '900', color: Theme.colors.primary }}>₹{stats.totalValue.toLocaleString()}</Text>
+              </View>
+              <Coins size={18} color={Theme.colors.primary} />
+            </View>
+          )}
+        </View>
+      )}
 
       <View style={styles.filterRow}>
-        <View style={styles.searchBar}><Search size={20} color={Theme.colors.text.secondary} /><TextInput style={styles.input} placeholder="Search by name, SKU, or Label..." value={search} onChangeText={setSearch} placeholderTextColor={Theme.colors.text.muted} /></View>
-        <View style={styles.locationContainer}><ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.locationScroll}>{locations.map((loc) => (<TouchableOpacity key={loc} onPress={() => setSelectedLocation(loc)} style={[styles.locBadge, selectedLocation === loc && styles.activeLocBadge]}><MapPin size={12} color={selectedLocation === loc ? Theme.colors.text.black : Theme.colors.text.secondary} /><Text style={[styles.locBadgeText, selectedLocation === loc && styles.activeLocBadgeText]}>{loc}</Text></TouchableOpacity>))}</ScrollView></View>
+        <View style={[styles.searchBar, { borderRadius: 12, paddingVertical: 4, backgroundColor: Theme.colors.surface, borderWidth: 1, borderColor: Theme.colors.border }]}>
+          <Search size={18} color={Theme.colors.text.secondary} />
+          <TextInput 
+            ref={searchInputRef}
+            style={[styles.input, { paddingVertical: 8, fontSize: 13, fontWeight: '600' }]} 
+            placeholder="Search by name, SKU, or tray label..." 
+            value={search} 
+            onChangeText={setSearch} 
+            placeholderTextColor={Theme.colors.text.muted} 
+          />
+          {search ? (
+            <TouchableOpacity onPress={() => setSearch('')}>
+              <X size={16} color={Theme.colors.text.muted} />
+            </TouchableOpacity>
+          ) : Platform.OS === 'web' ? (
+            <KbdGroup style={{ marginRight: 6 }}>
+              <Kbd>{typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform) ? '⌘' : 'Ctrl'}</Kbd>
+              <Kbd>K</Kbd>
+            </KbdGroup>
+          ) : null}
+        </View>
+        <View style={styles.locationContainer}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.locationScroll}>
+            {locations.map((loc) => {
+              const isActive = selectedLocation === loc;
+              return (
+                <TouchableOpacity 
+                  key={loc} 
+                  onPress={() => setSelectedLocation(loc)} 
+                  style={[
+                    styles.locBadge, 
+                    { borderRadius: 10, paddingVertical: 6, paddingHorizontal: 10, borderWidth: 1 },
+                    isActive ? { backgroundColor: Theme.colors.primary, borderColor: Theme.colors.primary } : { backgroundColor: Theme.colors.surface, borderColor: Theme.colors.border }
+                  ]}
+                >
+                  <MapPin size={12} color={isActive ? '#000000' : Theme.colors.text.secondary} />
+                  <Text style={[styles.locBadgeText, { fontWeight: '700' }, isActive && { color: '#000000' }]}>{loc}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        </View>
       </View>
 
       {selectionMode && (
         <View style={styles.selectionBar}>
-          <Text style={styles.selectionText}>{selectedIds.size} selected</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <Text style={styles.selectionText}>{selectedIds.size} selected</Text>
+            <TouchableOpacity 
+              style={[styles.selectionActionBtn, { paddingHorizontal: 10, paddingVertical: 5 }]} 
+              onPress={selectAllOrNone}
+            >
+              <Text style={styles.selectionActionText}>
+                {selectedIds.size === (search ? globalSearchResults.length : folders.length + filteredItemsList.length) && selectedIds.size > 0 
+                  ? 'Clear All' 
+                  : 'Select All'}
+              </Text>
+              {Platform.OS === 'web' && (
+                <KbdGroup>
+                  <Kbd>{typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform) ? '⌘' : 'Ctrl'}</Kbd>
+                  <Kbd>A</Kbd>
+                </KbdGroup>
+              )}
+            </TouchableOpacity>
+          </View>
           <View style={styles.selectionActions}>
             <TouchableOpacity style={styles.selectionActionBtn} onPress={() => { const moveItems = getSelectedItems().map(i => ({ id: i.id, name: i.name, type: (i.sku !== undefined || i.barcode !== undefined) ? 'item' : 'folder' })); setItemsToMove(moveItems as any); setMoveModalVisible(true); }}><Move size={18} color={Theme.colors.primary} /><Text style={styles.selectionActionText}>Move</Text></TouchableOpacity>
-            <TouchableOpacity style={[styles.selectionActionBtn, { backgroundColor: Theme.colors.status.error + '20' }]} onPress={handleBulkDelete}><Trash2 size={18} color={Theme.colors.status.error} /><Text style={[styles.selectionActionText, { color: Theme.colors.status.error }]}>Delete</Text></TouchableOpacity>
-            <TouchableOpacity style={styles.selectionCancelBtn} onPress={cancelSelection}><Text style={styles.selectionCancelText}>Cancel</Text></TouchableOpacity>
+            <TouchableOpacity style={[styles.selectionActionBtn, { backgroundColor: Theme.colors.status.error + '20' }]} onPress={handleBulkDelete}>
+              <Trash2 size={18} color={Theme.colors.status.error} />
+              <Text style={[styles.selectionActionText, { color: Theme.colors.status.error }]}>Delete</Text>
+              {Platform.OS === 'web' && (
+                <Kbd textClassName="text-destructive font-bold">Del</Kbd>
+              )}
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.selectionCancelBtn} onPress={cancelSelection}>
+              <Text style={styles.selectionCancelText}>Cancel</Text>
+              {Platform.OS === 'web' && (
+                <Kbd>Esc</Kbd>
+              )}
+            </TouchableOpacity>
           </View>
         </View>
       )}
@@ -1929,6 +2237,85 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
                 </View>
               </>
             )}
+          </View>
+        </View>
+      </Modal>
+
+      {/* Keyboard Shortcuts Modal */}
+      <Modal visible={showShortcutsModal} transparent animationType="fade" onRequestClose={() => setShowShortcutsModal(false)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', alignItems: 'center', padding: 16 }}>
+          <View style={{
+            width: '100%',
+            maxWidth: 480,
+            backgroundColor: Theme.colors.surface,
+            borderRadius: 16,
+            borderWidth: 1,
+            borderColor: Theme.colors.border,
+            padding: 20,
+            gap: 16,
+            ...Platform.select({
+              web: {
+                boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.3)' as any,
+              }
+            })
+          }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Keyboard size={20} color={Theme.colors.text.primary} />
+                <Text style={{ fontSize: 16, fontWeight: '800', color: Theme.colors.text.primary }}>Keyboard Shortcuts</Text>
+              </View>
+              <TouchableOpacity onPress={() => setShowShortcutsModal(false)} style={{ padding: 4 }}>
+                <X size={18} color={Theme.colors.text.secondary} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={{ gap: 8 }}>
+              {[
+                { label: 'Search inventory', keys: ['Ctrl', 'K'] },
+                { label: 'Quick search trigger', keys: ['/'] },
+                { label: 'Select all visible items', keys: ['Ctrl', 'A'] },
+                { label: 'Delete selected items', keys: ['Del'] },
+                { label: 'Confirm action / dialog', keys: ['Enter'] },
+                { label: 'Cancel / Clear search / Go back', keys: ['Esc'] },
+                { label: 'Add item or folder', keys: ['N'] },
+                { label: 'Toggle Sidebar', keys: ['Ctrl', 'B'] },
+                { label: 'Show this shortcuts guide', keys: ['?'] },
+              ].map((shortcut, idx) => (
+                <View 
+                  key={idx} 
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    paddingVertical: 6,
+                    borderBottomWidth: idx < 8 ? 1 : 0,
+                    borderBottomColor: Theme.colors.border,
+                  }}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: '500', color: Theme.colors.text.primary }}>{shortcut.label}</Text>
+                  <KbdGroup>
+                    {shortcut.keys.map((k, kIdx) => (
+                      <Kbd key={kIdx}>{k === 'Ctrl' && typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform) ? '⌘' : k}</Kbd>
+                    ))}
+                  </KbdGroup>
+                </View>
+              ))}
+            </View>
+
+            <TouchableOpacity 
+              onPress={() => setShowShortcutsModal(false)}
+              style={{
+                backgroundColor: Theme.colors.muted,
+                borderWidth: 1,
+                borderColor: Theme.colors.border,
+                borderRadius: 8,
+                paddingVertical: 9,
+                alignItems: 'center',
+                marginTop: 4,
+              }}
+            >
+              <Text style={{ fontSize: 12, fontWeight: '700', color: Theme.colors.text.primary }}>Close</Text>
+            </TouchableOpacity>
           </View>
         </View>
       </Modal>

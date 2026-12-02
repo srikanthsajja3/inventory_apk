@@ -1,9 +1,30 @@
+import './global.css';
 import React, { useState, useEffect, useCallback } from 'react';
-import { StyleSheet, View, Text, TouchableOpacity, StatusBar, ActivityIndicator, BackHandler, Platform, TextInput, Alert, Image, Modal } from 'react-native';
+import { StyleSheet, View, Text, TouchableOpacity, StatusBar, ActivityIndicator, BackHandler, Platform, TextInput, Alert, Image, Modal, useWindowDimensions } from 'react-native';
 import { SafeAreaView, SafeAreaProvider } from 'react-native-safe-area-context';
-import { LayoutDashboard, Package, Scan, History, Users, Settings, Lock, Eye, EyeOff, User as UserIcon, RefreshCw, ShoppingBag, Wallet, Receipt, PenTool, Sun, Moon } from 'lucide-react-native';
+import { PortalHost } from '@rn-primitives/portal';
+import { 
+  Button as ShadcnButton, 
+  Card, 
+  CardHeader, 
+  CardTitle, 
+  CardDescription, 
+  CardContent, 
+  Badge,
+  Separator,
+  Breadcrumb,
+  BreadcrumbList,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+  Kbd,
+  KbdGroup,
+} from './src/components/ui';
+import { LayoutDashboard, Package, Folder, Scan, History, Users, Settings, Lock, Eye, EyeOff, User as UserIcon, RefreshCw, ShoppingBag, Wallet, Receipt, PenTool, Sun, Moon, Coins, Menu, PanelLeftOpen, PanelLeftClose } from 'lucide-react-native';
 import { useRole } from './src/hooks/useRole';
-import { Theme, toggleTheme } from './src/theme';
+import { Theme, toggleTheme, initTheme } from './src/theme';
+import { cn } from './src/lib/utils';
 
 // Screens
 import DashboardScreen from './src/screens/DashboardScreen';
@@ -15,13 +36,23 @@ import GoldRateScreen from './src/screens/GoldRateScreen';
 import StoneMasterScreen from './src/screens/StoneMasterScreen';
 import EstimationScreen from './src/screens/EstimationScreen';
 import SalesScreen from './src/screens/SalesScreen';
+import AccountsScreen from './src/screens/AccountsScreen';
 import DigitalSignScreen from './src/screens/DigitalSignScreen';
 import ErrorBoundary from './src/components/ErrorBoundary';
+import { SidebarProvider, SidebarTrigger, SidebarInset } from './src/components/ui/sidebar';
+import { AppSidebar } from './src/components/app-sidebar';
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Theme.colors.background,
+    ...Platform.select({
+      web: {
+        height: '100vh' as any,
+        width: '100vw' as any,
+        overflow: 'hidden',
+      }
+    })
   },
   mainWrapper: {
     flex: 1,
@@ -220,7 +251,12 @@ const getInitialTab = () => {
 };
 
 export default function App() {
+  const { width: windowWidth } = useWindowDimensions();
+  const isDesktop = windowWidth >= 768;
+  const [sidebarOpen, setSidebarOpen] = useState(isDesktop);
   const [activeTab, setActiveTab] = useState(getInitialTab);
+  const [selectedFolder, setSelectedFolder] = useState<any>(null);
+  const [inventoryStats, setInventoryStats] = useState<{ folders: number; items: number; totalValue: number } | null>(null);
   const [estimationItem, setEstimationItem] = useState<any>(null);
   const [showGoldRate, setShowGoldRate] = useState(false);
   const [showStoneMaster, setShowStoneMaster] = useState(false);
@@ -229,6 +265,14 @@ export default function App() {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const { role, user, loading, login } = useRole();
+
+  useEffect(() => {
+    initTheme();
+  }, []);
+
+  useEffect(() => {
+    setSidebarOpen(isDesktop);
+  }, [isDesktop]);
 
   useEffect(() => {
     // Redirect cashier users if activeTab is set to inventory
@@ -317,7 +361,7 @@ export default function App() {
   };
 
   const renderLogin = () => (
-    <View style={styles.container}>
+    <View style={styles.container} className={Theme.mode === 'dark' ? 'dark' : ''}>
       <View style={styles.mainWrapper}>
         <SafeAreaView style={styles.loginContainer}>
           <StatusBar barStyle={Theme.mode === 'light' ? 'dark-content' : 'light-content'} />
@@ -338,51 +382,63 @@ export default function App() {
               </>
             )}
           </TouchableOpacity>
-          <View style={styles.loginContent}>
-            <View style={styles.loginLogo}>
-              <Image source={require('./assets/logo.png')} style={{ width: 80, height: 80, borderRadius: 16 }} resizeMode="contain" />
-            </View>
-            <Text style={styles.loginTitle}>Moksha Jewels</Text>
-            <Text style={styles.loginSubtitle}>VJA Inventory Manager</Text>
-            
-            <View style={styles.inputContainer}>
-              <UserIcon size={20} color={Theme.colors.text.secondary} style={styles.inputIcon} />
-              <TextInput
-                style={styles.input}
-                placeholder="Username (e.g. C1)"
-                placeholderTextColor={Theme.colors.text.muted}
-                value={username}
-                onChangeText={setUsername}
-                autoCapitalize="characters"
-              />
-            </View>
+          <View style={[styles.loginContent, { maxWidth: 420, width: '100%', alignSelf: 'center' }]}>
+            <Card className="w-full border-border bg-card shadow-2xl rounded-2xl p-6">
+              <CardHeader className="items-center pb-4 pt-0">
+                <View style={styles.loginLogo}>
+                  <Image source={require('./assets/logo.png')} style={{ width: 72, height: 72, borderRadius: 16 }} resizeMode="contain" />
+                </View>
+                <CardTitle className="text-2xl font-black text-center text-foreground mt-2">Moksha Jewels</CardTitle>
+                <CardDescription className="text-center text-muted-foreground text-sm font-semibold">
+                  VJA Inventory Manager ERP
+                </CardDescription>
+                <Badge variant="outline" className="mt-2 border-primary/40 bg-primary/10">
+                  <Text className="text-primary font-bold text-xs">v1.0.0 • Secure Login</Text>
+                </Badge>
+              </CardHeader>
+              
+              <CardContent className="p-0 space-y-4">
+                <View style={[styles.inputContainer, { backgroundColor: Theme.colors.background }]}>
+                  <UserIcon size={20} color={Theme.colors.text.secondary} style={styles.inputIcon} />
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Username (e.g. C1)"
+                    placeholderTextColor={Theme.colors.text.muted}
+                    value={username}
+                    onChangeText={setUsername}
+                    autoCapitalize="characters"
+                  />
+                </View>
 
-            <View style={styles.inputContainer}>
-              <Lock size={20} color={Theme.colors.text.secondary} style={styles.inputIcon} />
-              <TextInput
-                style={styles.input}
-                placeholder="Password"
-                placeholderTextColor={Theme.colors.text.muted}
-                secureTextEntry={!showPassword}
-                value={password}
-                onChangeText={setPassword}
-              />
-              <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeIcon}>
-                {showPassword ? <EyeOff size={20} color={Theme.colors.text.secondary} /> : <Eye size={20} color={Theme.colors.text.secondary} />}
-              </TouchableOpacity>
-            </View>
+                <View style={[styles.inputContainer, { backgroundColor: Theme.colors.background }]}>
+                  <Lock size={20} color={Theme.colors.text.secondary} style={styles.inputIcon} />
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Password"
+                    placeholderTextColor={Theme.colors.text.muted}
+                    secureTextEntry={!showPassword}
+                    value={password}
+                    onChangeText={setPassword}
+                  />
+                  <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeIcon}>
+                    {showPassword ? <EyeOff size={20} color={Theme.colors.text.secondary} /> : <Eye size={20} color={Theme.colors.text.secondary} />}
+                  </TouchableOpacity>
+                </View>
 
-            <TouchableOpacity 
-              style={[styles.loginBtn, { backgroundColor: Theme.colors.primary }, isLoggingIn && { opacity: 0.7 }]}
-              onPress={handleLogin}
-              disabled={isLoggingIn}
-            >
-              {isLoggingIn ? (
-                <ActivityIndicator color={Theme.colors.text.black} />
-              ) : (
-                <Text style={styles.loginBtnText}>Login</Text>
-              )}
-            </TouchableOpacity>
+                <ShadcnButton 
+                  variant="default"
+                  className="w-full h-12 rounded-xl mt-2 bg-primary shadow-lg shadow-primary/20"
+                  onPress={handleLogin}
+                  disabled={isLoggingIn}
+                >
+                  {isLoggingIn ? (
+                    <ActivityIndicator color={Theme.colors.text.black} />
+                  ) : (
+                    <Text className="text-primary-foreground font-black text-base">Sign In to Dashboard</Text>
+                  )}
+                </ShadcnButton>
+              </CardContent>
+            </Card>
           </View>
         </SafeAreaView>
       </View>
@@ -414,7 +470,14 @@ export default function App() {
           onManageStones={handleManageStones}
         />;
       case 'inventory':
-        return <InventoryScreen onEstimation={handleEstimation} />;
+        return (
+          <InventoryScreen 
+            onEstimation={handleEstimation} 
+            selectedFolder={selectedFolder}
+            onSelectFolder={setSelectedFolder}
+            onStatsChange={setInventoryStats}
+          />
+        );
       case 'scan':
         return <ScanScreen onEstimation={handleEstimation} />;
       case 'history':
@@ -423,6 +486,8 @@ export default function App() {
         return <VendorScreen />;
       case 'sales':
         return <SalesScreen onBack={handleSalesBack} />;
+      case 'accounts':
+        return <AccountsScreen onBack={handleSalesBack} />;
       case 'sign':
         return <DigitalSignScreen />;
       default:
@@ -435,55 +500,136 @@ export default function App() {
     }
   };
 
-  const renderApp = () => (
-    <View style={styles.container}>
-      <View style={styles.mainWrapper}>
-        <SafeAreaView style={{ flex: 1 }} edges={['top', 'left', 'right']}>
-          <StatusBar barStyle={Theme.mode === 'light' ? 'dark-content' : 'light-content'} />
-          <View style={styles.header}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <Image source={require('./assets/logo.png')} style={{ width: 32, height: 32, borderRadius: 6 }} resizeMode="contain" />
-              <View>
-                <Text style={styles.logo}>MOKSHA JEWELS VJA</Text>
-                <View style={styles.roleBadgeContainer}>
-                  <Text style={styles.roleBadge}>{(role || 'STAFF').toUpperCase()} MODE</Text>
-                  <Text style={styles.userEmail}>{user?.id}</Text>
-                </View>
-              </View>
-            </View>
+  const navTabs = [
+    { name: 'dashboard', icon: LayoutDashboard, label: 'Dashboard' },
+    ...((role === 'admin' || role === 'inventory' || role === 'staff') ? [{ name: 'inventory', icon: Package, label: 'Inventory' }] : []),
+    { name: 'scan', icon: Scan, label: 'Scan & Audit' },
+    ...(role === 'admin' ? [{ name: 'vendor', icon: Users, label: 'Vendors' }] : []),
+    { name: 'history', icon: History, label: 'History' },
+  ];
 
-            <TouchableOpacity 
-              style={styles.themeToggleBtn} 
-              onPress={toggleTheme}
-              accessibilityLabel="Toggle Theme"
-            >
-              {Theme.mode === 'light' ? (
+  const renderApp = () => (
+    <View style={styles.container} className={Theme.mode === 'dark' ? 'dark' : ''}>
+      <StatusBar barStyle={Theme.mode === 'light' ? 'dark-content' : 'light-content'} />
+      <SidebarProvider>
+        <AppSidebar
+          activeTab={activeTab}
+          onNavigate={(tab) => {
+            changeTab(tab);
+            if (tab !== 'inventory') {
+              setSelectedFolder(null);
+            }
+          }}
+          selectedFolder={selectedFolder}
+          onSelectFolder={(folder) => {
+            setSelectedFolder(folder);
+            changeTab('inventory');
+          }}
+          role={role}
+          user={user}
+          onOpenGoldRate={handleUpdateGoldRate}
+          onOpenStoneMaster={handleManageStones}
+        />
+        <SidebarInset>
+          {/* Header with SidebarTrigger */}
+          <View style={{
+            height: 52,
+            borderBottomWidth: 1,
+            borderBottomColor: Theme.colors.border,
+            backgroundColor: Theme.colors.surface,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingHorizontal: 16,
+          }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <SidebarTrigger />
+              {activeTab !== 'inventory' && (
                 <>
-                  <Moon size={16} color={Theme.colors.text.primary} />
-                  <Text style={styles.themeToggleText}>Dark Theme</Text>
-                </>
-              ) : (
-                <>
-                  <Sun size={16} color={Theme.colors.primary} />
-                  <Text style={styles.themeToggleText}>White Theme</Text>
+                  <Separator orientation="vertical" style={{ height: 16 }} />
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: Theme.colors.text.primary }}>
+                    {activeTab === 'dashboard' 
+                      ? 'Overview' 
+                      : activeTab === 'scan' 
+                        ? 'Scan & Audit' 
+                        : activeTab === 'sales'
+                          ? 'Sales Intelligence'
+                          : activeTab === 'accounts'
+                            ? 'Accounts & Ledgers'
+                            : activeTab.charAt(0).toUpperCase() + activeTab.slice(1)}
+                  </Text>
                 </>
               )}
-            </TouchableOpacity>
-          </View>
-          
-          <View style={styles.content}>
-            {renderContent()}
+            </View>
+
+            {/* When on inventory, fit the summary stats cleanly right here */}
+            {activeTab === 'inventory' && inventoryStats && (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <View style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 8,
+                  backgroundColor: Theme.colors.background,
+                  borderWidth: 1,
+                  borderColor: Theme.colors.border,
+                  borderRadius: 10,
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                }}>
+                  <View>
+                    <Text style={{ fontSize: 9, fontWeight: '700', color: Theme.colors.text.secondary, textTransform: 'uppercase' }}>Folders</Text>
+                    <Text style={{ fontSize: 13, fontWeight: '900', color: Theme.colors.text.primary }}>{inventoryStats.folders}</Text>
+                  </View>
+                  <Folder size={15} color={Theme.colors.text.primary} />
+                </View>
+
+                <View style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 8,
+                  backgroundColor: Theme.colors.background,
+                  borderWidth: 1,
+                  borderColor: Theme.colors.border,
+                  borderRadius: 10,
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                }}>
+                  <View>
+                    <Text style={{ fontSize: 9, fontWeight: '700', color: Theme.colors.text.secondary, textTransform: 'uppercase' }}>Items</Text>
+                    <Text style={{ fontSize: 13, fontWeight: '900', color: Theme.colors.text.primary }}>{inventoryStats.items}</Text>
+                  </View>
+                  <Package size={15} color={Theme.colors.text.primary} />
+                </View>
+
+                {role === 'admin' && (
+                  <View style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 8,
+                    backgroundColor: Theme.colors.background,
+                    borderWidth: 1,
+                    borderColor: Theme.colors.border,
+                    borderRadius: 10,
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                  }}>
+                    <View>
+                      <Text style={{ fontSize: 9, fontWeight: '700', color: Theme.colors.text.secondary, textTransform: 'uppercase' }}>Total Value</Text>
+                      <Text style={{ fontSize: 13, fontWeight: '900', color: Theme.colors.primary }}>₹{inventoryStats.totalValue.toLocaleString()}</Text>
+                    </View>
+                    <Coins size={15} color={Theme.colors.primary} />
+                  </View>
+                )}
+              </View>
+            )}
           </View>
 
-          <View style={styles.tabBar}>
-            <NavItem name="dashboard" icon={LayoutDashboard} label="Home" isActive={activeTab === 'dashboard'} onPress={changeTab} />
-            {(role === 'admin' || role === 'inventory' || role === 'staff') && <NavItem name="inventory" icon={Package} label="Items" isActive={activeTab === 'inventory'} onPress={changeTab} />}
-            <NavItem name="scan" icon={Scan} label="Scan" isActive={activeTab === 'scan'} onPress={changeTab} />
-            {role === 'admin' && <NavItem name="vendor" icon={Users} label="Vendors" isActive={activeTab === 'vendor'} onPress={changeTab} />}
-            <NavItem name="history" icon={History} label="History" isActive={activeTab === 'history'} onPress={changeTab} />
+          {/* Main content */}
+          <View style={{ flex: 1, minWidth: 0 }}>
+            {renderContent()}
           </View>
-        </SafeAreaView>
-      </View>
+        </SidebarInset>
+      </SidebarProvider>
       
       <Modal 
         visible={!!estimationItem} 
@@ -512,6 +658,7 @@ export default function App() {
     <SafeAreaProvider>
       <ErrorBoundary>
         {user ? renderApp() : renderLogin()}
+        <PortalHost />
       </ErrorBoundary>
     </SafeAreaProvider>
   );

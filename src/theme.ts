@@ -5,42 +5,42 @@ import { moderateScale, normalize } from './utils/scaling';
 export type ThemeMode = 'dark' | 'light';
 
 export const DarkColors = {
-  primary: '#D4AF37', // Gold
-  background: '#291C0E', // Dark Brown
-  surface: '#3D2B1A', // Deep Brown
-  border: '#4A3520', // Rich Brown
-  input: '#4A3520',
-  muted: '#1A1108',
+  primary: '#FAFAFA', // Pure Clean Stark White
+  background: '#09090B', // Deep Clean Black Zinc
+  surface: '#121215', // Modern Subtle Card Surface
+  border: '#27272A', // Crisp Zinc-800 Border
+  input: '#18181B', // Zinc-900 Input Background
+  muted: '#18181B',
   text: {
-    primary: '#FFFFFF',
-    secondary: '#CCCCCC',
-    muted: '#888888',
+    primary: '#FAFAFA', // Crisp White
+    secondary: '#A1A1AA', // Zinc-400
+    muted: '#71717A', // Zinc-500
     black: '#000000',
   },
   status: {
-    success: '#4CAF50',
-    error: '#FF4444',
-    info: '#D4AF37',
+    success: '#10B981', // Clean Emerald
+    error: '#EF4444', // Clean Rose Red
+    info: '#3B82F6', // Modern Blue
   },
 };
 
 export const LightColors = {
-  primary: '#B8860B', // Rich Gold / DarkGoldenrod with strong contrast on white
-  background: '#FFFFFF', // Pure White
-  surface: '#FFFFFF', // Crisp White Surface
-  border: '#000000', // Solid Black Border for clear framing and high contrast
-  input: '#F8FAFC', // Soft light input background
-  muted: '#E2E8F0',
+  primary: '#18181B', // Stark Modern Black
+  background: '#FFFFFF', // Pure Clean White
+  surface: '#FAFAFA', // Subtle Off-White Card Surface
+  border: '#E4E4E7', // Zinc-200 Clean Border
+  input: '#F4F4F5', // Soft Clean Zinc
+  muted: '#F4F4F5',
   text: {
-    primary: '#000000', // Crisp Black Text
-    secondary: '#334155', // Dark Slate Gray
-    muted: '#64748B', // Medium Slate
+    primary: '#09090B', // Zinc-950 Deep Black
+    secondary: '#71717A', // Zinc-500
+    muted: '#A1A1AA', // Zinc-400
     black: '#000000',
   },
   status: {
-    success: '#16A34A',
-    error: '#DC2626',
-    info: '#B8860B',
+    success: '#10B981', // Clean Emerald
+    error: '#EF4444', // Clean Rose Red
+    info: '#2563EB', // Modern Blue
   },
 };
 
@@ -88,17 +88,35 @@ export const applyTheme = (mode: ThemeMode) => {
   Object.assign(Theme.colors, mode === 'light' ? LightColors : DarkColors);
 
   if (typeof document !== 'undefined') {
-    const bg = mode === 'light' ? '#FFFFFF' : '#291C0E';
-    if (document.documentElement) document.documentElement.style.backgroundColor = bg;
-    if (document.body) document.body.style.backgroundColor = bg;
+    const bg = mode === 'light' ? LightColors.background : DarkColors.background;
+    if (document.documentElement) {
+      document.documentElement.style.backgroundColor = bg;
+      if (mode === 'dark') {
+        document.documentElement.classList.add('dark');
+      } else {
+        document.documentElement.classList.remove('dark');
+      }
+    }
+    if (document.body) {
+      document.body.style.backgroundColor = bg;
+    }
   }
 };
 
 // Immediately sync HTML/Body background on web to avoid flash
 if (typeof document !== 'undefined') {
-  const bg = currentMode === 'light' ? '#FFFFFF' : '#291C0E';
-  if (document.documentElement) document.documentElement.style.backgroundColor = bg;
-  if (document.body) document.body.style.backgroundColor = bg;
+  const bg = currentMode === 'light' ? LightColors.background : DarkColors.background;
+  if (document.documentElement) {
+    document.documentElement.style.backgroundColor = bg;
+    if (currentMode === 'dark') {
+      document.documentElement.classList.add('dark');
+    } else {
+      document.documentElement.classList.remove('dark');
+    }
+  }
+  if (document.body) {
+    document.body.style.backgroundColor = bg;
+  }
 }
 
 export const initTheme = async (): Promise<ThemeMode> => {

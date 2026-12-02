@@ -1,11 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import { StyleSheet, View, Text, ScrollView, ActivityIndicator, RefreshControl, TouchableOpacity, Modal, TextInput, Alert, Platform, FlatList } from 'react-native';
-import { Package, AlertTriangle, ArrowUpRight, ArrowDownLeft, Clock, Settings, X, Save, RefreshCw, Coins, Diamond, UserPlus, UserMinus, Shield, User as UserIcon, ShoppingBag, Users, Trash2, Plus, TrendingUp } from 'lucide-react-native';
+import { Package, AlertTriangle, ArrowUpRight, ArrowDownLeft, Clock, Settings, X, Save, RefreshCw, Coins, Diamond, UserPlus, UserMinus, Shield, User as UserIcon, ShoppingBag, Users, Trash2, Plus, TrendingUp, Wallet } from 'lucide-react-native';
 import * as SecureStore from 'expo-secure-store';
 import { supabase } from '../../supabase';
 import { useRole } from '../hooks/useRole';
 import { Theme } from '../theme';
 import { useJewelryCalc } from '../hooks/useJewelryCalc';
+import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button, Badge, Separator, SparkLineChart } from '../components/ui';
+import { cn } from '../lib/utils';
+import {
+  AccountRecord,
+  FinancialTxnRecord,
+  computeAccountSummaryPeriods,
+  formatDrCr,
+  formatIndianCurrency,
+} from '../utils/bankBookUtils';
 
 const styles = StyleSheet.create({
   container: {
@@ -232,6 +241,8 @@ const styles = StyleSheet.create({
     padding: Theme.spacing.sm,
     color: Theme.colors.text.primary,
     fontWeight: '600',
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
   },
   roleBtn: {
     flex: 1,
@@ -268,6 +279,8 @@ const styles = StyleSheet.create({
     backgroundColor: Theme.colors.surface,
     borderRadius: Theme.radius.md,
     marginBottom: 10,
+    borderWidth: 1,
+    borderColor: Theme.colors.border,
   },
   userRowName: {
     color: Theme.colors.text.primary,
@@ -671,7 +684,27 @@ const UserManagementModal = ({ isVisible, onClose }: any) => {
 export default function DashboardScreen({ onUpdateGoldRate, onManageStones, onEstimation, onNavigate }: { onUpdateGoldRate?: () => void, onManageStones?: () => void, onEstimation?: (item: any) => void, onNavigate?: (tab: string) => void }) {
   const [stats, setStats] = useState({ total: 0, salesToday: 0, inventoryValue: 0 });
   const [recentActivity, setRecentActivity] = useState<any[]>([]);
-  const [staffStats, setStaffStats] = useState<any[]>([]);
+  const [bankBookSummary, setBankBookSummary] = useState<{
+    hdfcName: string;
+    hdfcClosing: number;
+    cashClosing: number;
+    cardBalance: number;
+    totalDr: number;
+    totalCr: number;
+    txCount: number;
+    monthlySeries: Array<{ label: string; clBal: number }>;
+  } | null>(null);
+  const [ornateSalesSummary, setOrnateSalesSummary] = useState<{
+    totalRevenue: number;
+    totalMetalRevenue: number;
+    totalLabourRevenue: number;
+    totalGrossWt: number;
+    totalNetWt: number;
+    totalPieces: number;
+    monthly: Array<{ month: string; label: string; count: number; revenue: number; netWt: number }>;
+    purity: Record<string, number>;
+    recentItems: any[];
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [calculatingValue, setCalculatingValue] = useState(false);
@@ -697,8 +730,9 @@ export default function DashboardScreen({ onUpdateGoldRate, onManageStones, onEs
         if (cached) {
           const parsed = JSON.parse(cached);
           setStats(parsed.stats || stats);
-          setStaffStats(parsed.staff || []);
           setRecentActivity(parsed.activity || []);
+          if (parsed.ornateSales) setOrnateSalesSummary(parsed.ornateSales);
+          if (parsed.bankBook) setBankBookSummary(parsed.bankBook);
         }
       } catch (e) {
         console.error('Cache Load Error:', e);
@@ -714,15 +748,10 @@ export default function DashboardScreen({ onUpdateGoldRate, onManageStones, onEs
       const today = new Date();
       today.setHours(0,0,0,0);
 
-      // Limit performance stats to last 90 days to maintain speed
-      const performanceCutoff = new Date();
-      performanceCutoff.setDate(performanceCutoff.getDate() - 90);
-
       // PHASE 1: Fast Parallel Fetches (Blocking)
-      const [settingsRes, todaySalesRes, performanceSalesRes, activityRes] = await Promise.all([
+      const [settingsRes, todaySalesRes, activityRes] = await Promise.all([
         supabase.from('master_rates').select('*'),
         supabase.from('sales').select('sale_amount').gte('sold_at', today.toISOString()),
-        supabase.from('sales').select('sale_amount, prc_amount, sold_by').gte('sold_at', performanceCutoff.toISOString()),
         supabase.from('transactions').select('*, items(id, name, sku, purity, image_url, net_wt, dai_wt, labour_amt, wastage, stones_in_detail, other_charges, gross_wt, prc_amount)').order('created_at', { ascending: false }).limit(5)
       ]);
 
@@ -732,23 +761,6 @@ export default function DashboardScreen({ onUpdateGoldRate, onManageStones, onEs
       settingsRes.data?.forEach(r => { rateMap[r.key] = r.value; });
 
       const salesToday = (todaySalesRes.data || []).reduce((acc, s) => acc + (parseFloat(String(s.sale_amount)) || 0), 0);
-
-      const staffMap = (performanceSalesRes.data || []).reduce((acc: any, curr: any) => {
-        const soldBy = curr.sold_by || 'Unknown';
-        const staffMembers = soldBy.split(',').map((s: string) => s.trim()).filter((s: string) => s.length > 0);
-        const saleAmt = parseFloat(String(curr.sale_amount)) || 0;
-        const purchaseAmt = parseFloat(String(curr.prc_amount)) || 0;
-        const profit = saleAmt - purchaseAmt;
-        staffMembers.forEach((staff: string) => {
-          if (!acc[staff]) acc[staff] = { name: staff, count: 0, sales: 0, profit: 0 };
-          acc[staff].count += 1 / staffMembers.length;
-          acc[staff].sales += saleAmt / staffMembers.length;
-          acc[staff].profit += profit / staffMembers.length;
-        });
-        return acc;
-      }, {});
-
-      const sortedStaff = Object.values(staffMap).sort((a: any, b: any) => b.sales - a.sales);
       const activity = activityRes.data || [];
 
       // Get total count and low stock threshold items quickly
@@ -757,10 +769,140 @@ export default function DashboardScreen({ onUpdateGoldRate, onManageStones, onEs
       // Update blocking state
       const updatedStats = { ...stats, total: totalItems || 0, salesToday };
       setStats(updatedStats);
-      setStaffStats(sortedStaff);
       setRecentActivity(activity);
       setLoading(false);
       setRefreshing(false);
+
+      // Fetch Ornate Invoiced Sales & Bank Book Accounts (Admin Only)
+      let ornateSalesResult = ornateSalesSummary;
+      let bankBookResult = bankBookSummary;
+      if (role === 'admin') {
+        try {
+          const { data: salesItems, error: salesError } = await (supabase as any)
+            .from('ornate_sales_items')
+            .select('id, invoice_no, invoice_date, item_name, purity, gross_weight, net_weight, pcs, metal_rate, metal_amount, labour_amount, total_amount')
+            .order('invoice_date', { ascending: false });
+
+          if (!salesError && salesItems && salesItems.length > 0) {
+            let totRev = 0;
+            let totMetal = 0;
+            let totLabour = 0;
+            let totGross = 0;
+            let totNet = 0;
+            let totPcs = 0;
+            const monthMap: Record<string, { count: number; revenue: number; netWt: number }> = {};
+            const purityMap: Record<string, number> = {};
+
+            salesItems.forEach((row: any) => {
+              const rev = Number(row.total_amount) || 0;
+              const metal = Number(row.metal_amount) || 0;
+              const labour = Number(row.labour_amount) || 0;
+              const gross = Number(row.gross_weight) || 0;
+              const net = Number(row.net_weight) || 0;
+              const pcs = Number(row.pcs) || 1;
+
+              totRev += rev;
+              totMetal += metal;
+              totLabour += labour;
+              totGross += gross;
+              totNet += net;
+              totPcs += pcs;
+
+              if (row.invoice_date) {
+                const mKey = String(row.invoice_date).substring(0, 7);
+                if (!monthMap[mKey]) {
+                  monthMap[mKey] = { count: 0, revenue: 0, netWt: 0 };
+                }
+                monthMap[mKey].count += 1;
+                monthMap[mKey].revenue += rev;
+                monthMap[mKey].netWt += net;
+              }
+
+              const p = row.purity || 'Unknown';
+              purityMap[p] = (purityMap[p] || 0) + 1;
+            });
+
+            const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            const monthlyList = Object.keys(monthMap).sort().map(mKey => {
+              const [y, m] = mKey.split('-');
+              const mIdx = parseInt(m, 10) - 1;
+              const label = `${monthNames[mIdx]} '${y.slice(2)}`;
+              return {
+                month: mKey,
+                label,
+                ...monthMap[mKey]
+              };
+            });
+
+            ornateSalesResult = {
+              totalRevenue: totRev,
+              totalMetalRevenue: totMetal,
+              totalLabourRevenue: totLabour,
+              totalGrossWt: totGross,
+              totalNetWt: totNet,
+              totalPieces: totPcs,
+              monthly: monthlyList,
+              purity: purityMap,
+              recentItems: salesItems.slice(0, 5)
+            };
+            setOrnateSalesSummary(ornateSalesResult);
+          }
+
+          // Fetch Bank Book Accounts (HDFC Bank, Cash, Card Receivable) with paginated FY txns
+          const { data: keyAccs } = await (supabase as any)
+            .from('accounts')
+            .select('*')
+            .in('ornate_id', [2, 3, 511]);
+
+          if (keyAccs && keyAccs.length > 0) {
+            const bankTxns: FinancialTxnRecord[] = [];
+            let from = 0;
+            while (true) {
+              const { data: page } = await (supabase as any)
+                .from('ornate_financial_transactions')
+                .select('id, voucher_no, voucher_type, voucher_type_name, voucher_date, account_id, account_name, debit_amount, credit_amount')
+                .in('account_id', [2, 3])
+                .gte('voucher_date', '2026-04-01')
+                .range(from, from + 999);
+              if (!page || page.length === 0) break;
+              bankTxns.push(...page);
+              if (page.length < 1000) break;
+              from += 1000;
+            }
+
+            const hdfcAcc = (keyAccs as AccountRecord[]).find((a) => a.ornate_id === 2);
+            const cashAcc = (keyAccs as AccountRecord[]).find((a) => a.ornate_id === 3);
+            const cardAcc = (keyAccs as AccountRecord[]).find((a) => a.ornate_id === 511);
+
+            const hdfcSummary = computeAccountSummaryPeriods(hdfcAcc, bankTxns, 'monthly');
+            const cashSummary = computeAccountSummaryPeriods(cashAcc, bankTxns, 'monthly');
+
+            // Active months up to the latest month containing transactions
+            const lastActiveIdx = Math.max(
+              7,
+              hdfcSummary.periods.reduce((acc, p, idx) => (p.txns.length > 0 ? idx : acc), 0)
+            );
+            const monthlySeries = hdfcSummary.periods.slice(0, lastActiveIdx + 1).map((p) => ({
+              label: p.shortName,
+              clBal: p.clBal,
+            }));
+
+            bankBookResult = {
+              hdfcName: hdfcAcc?.name || 'HDFC BANK -6619',
+              hdfcClosing: hdfcSummary.closingBalance,
+              cashClosing: cashSummary.closingBalance,
+              cardBalance: Number(cardAcc?.current_balance) || 0,
+              totalDr: hdfcSummary.totalDr,
+              totalCr: hdfcSummary.totalCr,
+              txCount: bankTxns.length,
+              monthlySeries,
+            };
+            setBankBookSummary(bankBookResult);
+          }
+        } catch (sErr) {
+          console.warn('Ornate admin fetch error:', sErr);
+        }
+      }
 
       // PHASE 2: Heavy Background Fetch (Non-blocking)
       setCalculatingValue(true);
@@ -807,8 +949,9 @@ export default function DashboardScreen({ onUpdateGoldRate, onManageStones, onEs
 
       const cacheData = JSON.stringify({
         stats: finalStats,
-        staff: sortedStaff,
         activity: prunedActivity,
+        ornateSales: ornateSalesResult,
+        bankBook: bankBookResult,
         timestamp: Date.now()
       });
 
@@ -834,57 +977,402 @@ export default function DashboardScreen({ onUpdateGoldRate, onManageStones, onEs
   }
 
   return (
-    <ScrollView style={styles.container} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Theme.colors.primary} />}>
-      <View style={styles.header}>
-        <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-start', flex: 1 }}>
-          <TouchableOpacity style={[styles.ratesBtn, { padding: 6 }]} onPress={onUpdateGoldRate}><Coins size={18} color={Theme.colors.primary} /></TouchableOpacity>
+    <ScrollView 
+      style={styles.container} 
+      contentContainerStyle={{ paddingBottom: 40 }}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Theme.colors.primary} />}
+    >
+      {/* Top Quick Actions Bar */}
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, alignItems: 'center' }} style={{ flex: 1 }}>
+          <TouchableOpacity 
+            onPress={onUpdateGoldRate}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: Theme.colors.surface, borderWidth: 1, borderColor: Theme.colors.border, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8 }}
+          >
+            <Coins size={14} color={Theme.colors.text.primary} />
+            <Text style={{ fontSize: 12, fontWeight: '700', color: Theme.colors.text.primary }}>Rates</Text>
+          </TouchableOpacity>
+
           {role === 'admin' && (
             <>
-              <TouchableOpacity style={[styles.ratesBtn, { padding: 6 }]} onPress={onManageStones}><Diamond size={18} color={Theme.colors.primary} /></TouchableOpacity>
-              <TouchableOpacity style={[styles.ratesBtn, { padding: 6 }]} onPress={() => setShowEmployeesModal(true)}><Users size={18} color={Theme.colors.primary} /></TouchableOpacity>
-              <TouchableOpacity style={[styles.ratesBtn, { padding: 6 }]} onPress={() => setShowUsersModal(true)}><UserIcon size={18} color={Theme.colors.primary} /></TouchableOpacity>
-              <TouchableOpacity style={[styles.ratesBtn, { padding: 6 }]} onPress={() => setShowRatesModal(true)}><Settings size={18} color={Theme.colors.text.secondary} /></TouchableOpacity>
+              <TouchableOpacity 
+                onPress={onManageStones}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: Theme.colors.surface, borderWidth: 1, borderColor: Theme.colors.border, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8 }}
+              >
+                <Diamond size={14} color={Theme.colors.text.primary} />
+                <Text style={{ fontSize: 12, fontWeight: '700', color: Theme.colors.text.primary }}>Stones</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity 
+                onPress={() => setShowEmployeesModal(true)}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: Theme.colors.surface, borderWidth: 1, borderColor: Theme.colors.border, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8 }}
+              >
+                <Users size={14} color={Theme.colors.text.primary} />
+                <Text style={{ fontSize: 12, fontWeight: '700', color: Theme.colors.text.primary }}>Staff</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity 
+                onPress={() => setShowUsersModal(true)}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: Theme.colors.surface, borderWidth: 1, borderColor: Theme.colors.border, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8 }}
+              >
+                <UserIcon size={14} color={Theme.colors.text.primary} />
+                <Text style={{ fontSize: 12, fontWeight: '700', color: Theme.colors.text.primary }}>Users</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity 
+                onPress={() => setShowRatesModal(true)}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: Theme.colors.surface, borderWidth: 1, borderColor: Theme.colors.border, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8 }}
+              >
+                <Settings size={14} color={Theme.colors.text.secondary} />
+              </TouchableOpacity>
             </>
           )}
-        </View>
+        </ScrollView>
+
+        <TouchableOpacity 
+          onPress={onRefresh}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: Theme.colors.surface, borderWidth: 1, borderColor: Theme.colors.border, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 8, marginLeft: 8 }}
+        >
+          <RefreshCw size={14} color={Theme.colors.text.secondary} />
+        </TouchableOpacity>
       </View>
+
+      {/* KPI Stats Cards */}
       {role === 'admin' && (
-        <View style={styles.statsRow}>
-          <View style={[styles.statCard, { backgroundColor: Theme.colors.surface }]}>
-            <View style={[styles.iconBadge, { backgroundColor: Theme.colors.primary + '20' }]}>
-              <Package size={24} color={Theme.colors.primary} />
+        <View style={{ flexDirection: 'row', gap: 10, marginBottom: 10 }}>
+          {/* Total Items Card */}
+          <Card className="flex-1 p-4 border-border bg-card rounded-xl">
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Text className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Inventory</Text>
+              <Package size={16} color={Theme.colors.text.primary} />
             </View>
-            <Text style={styles.statValue}>{stats.total}</Text>
-            <Text style={styles.statLabel}>Total Items</Text>
-          </View>
-          <View style={[styles.statCard, { backgroundColor: Theme.colors.surface }]}>
-            <View style={[styles.iconBadge, { backgroundColor: Theme.colors.status.success + '20' }]}>
-              <ShoppingBag size={24} color={Theme.colors.status.success} />
+            <Text className="text-2xl sm:text-3xl font-black text-foreground mt-2 tracking-tight">{stats.total}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
+              <Badge variant="outline" className="border-border bg-muted/40 px-1.5 py-0">
+                <Text className="text-foreground font-bold text-[9px]">Live Items</Text>
+              </Badge>
             </View>
-            <Text style={styles.statValue}>₹{stats.salesToday.toLocaleString('en-IN')}</Text>
-            <Text style={styles.statLabel}>Today's Sales</Text>
-          </View>
+          </Card>
+
+          {/* Today's Sales Card */}
+          <Card className="flex-1 p-4 border-border bg-card rounded-xl">
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Text className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Sales Today</Text>
+              <ShoppingBag size={16} color={Theme.colors.status.success} />
+            </View>
+            <Text className="text-2xl sm:text-3xl font-black text-foreground mt-2 tracking-tight">₹{stats.salesToday.toLocaleString('en-IN')}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
+              <Badge variant="outline" className="border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0">
+                <Text className="text-emerald-500 font-bold text-[9px]">Active</Text>
+              </Badge>
+            </View>
+          </Card>
         </View>
-      )}
-      {role === 'admin' && (
-        <View style={{ marginBottom: 15 }}><View style={[styles.adminActionCard, { backgroundColor: Theme.colors.primary, borderColor: Theme.colors.primary }]}><View style={[styles.iconBadge, { backgroundColor: 'rgba(255,255,255,0.2)' }]}><Coins size={24} color="white" /></View><View style={{ flex: 1, marginLeft: 15 }}><Text style={[styles.adminActionTitle, { color: 'white' }]}>Total Inventory Value</Text><Text style={[styles.adminActionSub, { color: 'rgba(255,255,255,0.8)' }]}>Estimated worth of current stock</Text></View>
-          {calculatingValue ? (
-            <ActivityIndicator size="small" color="white" />
-          ) : (
-            <Text style={{ fontSize: 20, fontWeight: '900', color: 'white' }}>₹{stats.inventoryValue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</Text>
-          )}
-        </View></View>
-      )}
-      {role === 'admin' && (
-        <><View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Staff Performance</Text></View><ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>{staffStats.map((staff, idx) => (<View key={idx} style={styles.staffCard}><Text style={styles.staffName}>{staff.name}</Text><Text style={styles.staffSales}>₹{staff.sales.toLocaleString('en-IN')}</Text><View style={styles.staffMeta}><Text style={styles.staffMetaText}>{Number(staff.count).toFixed(staff.count % 1 === 0 ? 0 : 1)} Sales</Text><Text style={[styles.staffMetaText, { color: staff.profit >= 0 ? Theme.colors.status.success : Theme.colors.status.error }]}>₹{Math.round(staff.profit).toLocaleString('en-IN')} P/L</Text></View></View>))}</ScrollView><TouchableOpacity style={styles.adminActionCard} onPress={() => onNavigate && onNavigate('sales')}><View style={[styles.iconBadge, { backgroundColor: Theme.colors.status.success + '20' }]}><TrendingUp size={24} color={Theme.colors.status.success} /></View><View style={{ flex: 1, marginLeft: 15 }}><Text style={styles.adminActionTitle}>Full Sales Analytics</Text><Text style={styles.adminActionSub}>Detailed Profit/Loss breakdown</Text></View><ArrowUpRight size={20} color={Theme.colors.text.secondary} /></TouchableOpacity></>
       )}
 
-      <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Recent Activity</Text><TouchableOpacity onPress={onRefresh}><RefreshCw size={16} color={Theme.colors.text.secondary} /></TouchableOpacity></View>
-      <View style={styles.activityList}>{recentActivity.length > 0 ? (recentActivity.map((item) => (<TouchableOpacity key={item.id} onPress={() => onEstimation && onEstimation(item.items)}><ActivityItem type={item.type} item={item.items?.name || 'Item'} qty={`${item.type === 'IN' ? '+' : '-'}${item.quantity_changed}`} time={new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} /></TouchableOpacity>))) : (<View style={styles.emptyActivity}><Clock size={32} color={Theme.colors.border} /><Text style={styles.emptyText}>No recent movements</Text></View>)}</View>
+      {/* Admin Only: Invoiced Sales & Revenue (Horizontal Interactive Sparkline Card) */}
+      {role === 'admin' && ornateSalesSummary && (
+        <TouchableOpacity
+          activeOpacity={0.88}
+          onPress={() => onNavigate && onNavigate('sales')}
+          style={{
+            backgroundColor: Theme.colors.surface,
+            borderWidth: 1,
+            borderColor: Theme.colors.border,
+            borderRadius: 14,
+            padding: 14,
+            marginBottom: 12,
+          }}
+        >
+          {/* Top Bar: Title, Badges & Click Hint */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <TrendingUp size={15} color={Theme.colors.text.primary} />
+              <Text style={{ fontSize: 13, fontWeight: '800', color: Theme.colors.text.primary, letterSpacing: -0.2 }}>
+                Invoiced Sales & Performance
+              </Text>
+              <Badge variant="outline" className="border-border bg-muted/40 px-1.5 py-0">
+                <Text style={{ fontSize: 8, fontWeight: '800', color: Theme.colors.text.primary }}>ADMIN ONLY</Text>
+              </Badge>
+              <Badge variant="outline" className="border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0">
+                <Text style={{ fontSize: 8, fontWeight: '900', color: Theme.colors.status.success }}>FY 2026-27</Text>
+              </Badge>
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Text style={{ fontSize: 10, fontWeight: '700', color: Theme.colors.text.secondary }}>
+                Click to open Sales Screen
+              </Text>
+              <ArrowUpRight size={13} color={Theme.colors.text.secondary} />
+            </View>
+          </View>
+
+          {/* Horizontal Layout: KPIs on Left, Sparkline on Right */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
+            {/* Left KPIs in Horizontal Flow */}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
+              <View>
+                <Text style={{ fontSize: 9, fontWeight: '700', color: Theme.colors.text.secondary, textTransform: 'uppercase' }}>
+                  Total Sales (FY)
+                </Text>
+                <Text style={{ fontSize: 20, fontWeight: '900', color: Theme.colors.text.primary, marginTop: 1 }}>
+                  ₹{(ornateSalesSummary.totalRevenue / 10000000).toFixed(2)} Cr
+                </Text>
+                <Text style={{ fontSize: 9, color: Theme.colors.text.muted }}>
+                  {ornateSalesSummary.totalPieces} pcs invoiced
+                </Text>
+              </View>
+
+              <Separator orientation="vertical" style={{ height: 32 }} />
+
+              <View>
+                <Text style={{ fontSize: 9, fontWeight: '700', color: Theme.colors.text.secondary, textTransform: 'uppercase' }}>
+                  Pure Gold Sold
+                </Text>
+                <Text style={{ fontSize: 16, fontWeight: '900', color: Theme.colors.text.primary, marginTop: 1 }}>
+                  {(ornateSalesSummary.totalNetWt / 1000).toFixed(2)} kg
+                </Text>
+                <Text style={{ fontSize: 9, color: Theme.colors.text.muted }}>
+                  Gross: {(ornateSalesSummary.totalGrossWt / 1000).toFixed(2)} kg
+                </Text>
+              </View>
+
+              <Separator orientation="vertical" style={{ height: 32 }} />
+
+              <View>
+                <Text style={{ fontSize: 9, fontWeight: '700', color: Theme.colors.text.secondary, textTransform: 'uppercase' }}>
+                  Making / Labour
+                </Text>
+                <Text style={{ fontSize: 16, fontWeight: '900', color: Theme.colors.status.success, marginTop: 1 }}>
+                  ₹{(ornateSalesSummary.totalLabourRevenue / 100000).toFixed(1)} L
+                </Text>
+                <Text style={{ fontSize: 9, color: Theme.colors.text.muted }}>
+                  Craftsmanship
+                </Text>
+              </View>
+            </View>
+
+            {/* Right: Horizontal Sparkline Graph */}
+            <View style={{ flex: 1, minWidth: 200, maxWidth: 420, alignItems: 'flex-end' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 }}>
+                <Text style={{ fontSize: 9, fontWeight: '700', color: Theme.colors.text.secondary }}>Monthly Trend</Text>
+                <Badge variant="outline" className="border-border bg-muted/40 px-1 py-0">
+                  <Text style={{ fontSize: 8, fontWeight: '800', color: Theme.colors.text.primary }}>Peak: Jul (₹2.10 Cr)</Text>
+                </Badge>
+              </View>
+              <SparkLineChart
+                data={ornateSalesSummary.monthly.map(m => m.revenue)}
+                labels={ornateSalesSummary.monthly.map(m => m.label.split(' ')[0])}
+                plotType="line"
+                area={true}
+                curve="natural"
+                height={40}
+                showHighlight={true}
+                showTooltip={false}
+                color={Theme.colors.text.primary}
+              />
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', width: '100%', marginTop: 2, paddingHorizontal: 4 }}>
+                {ornateSalesSummary.monthly.map(m => (
+                  <Text key={m.month} style={{ fontSize: 8, fontWeight: '600', color: Theme.colors.text.muted }}>
+                    {m.label.split(' ')[0]}
+                  </Text>
+                ))}
+              </View>
+            </View>
+          </View>
+        </TouchableOpacity>
+      )}
+
+      {/* Admin Only: Bank Book & Accounts (Horizontal Interactive Sparkline Card) */}
+      {role === 'admin' && bankBookSummary && (
+        <TouchableOpacity
+          activeOpacity={0.88}
+          onPress={() => onNavigate && onNavigate('accounts')}
+          style={{
+            backgroundColor: Theme.colors.surface,
+            borderWidth: 1,
+            borderColor: Theme.colors.border,
+            borderRadius: 14,
+            padding: 14,
+            marginBottom: 14,
+          }}
+        >
+          {/* Top Bar */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Wallet size={15} color={Theme.colors.text.primary} />
+              <Text style={{ fontSize: 13, fontWeight: '800', color: Theme.colors.text.primary, letterSpacing: -0.2 }}>
+                Bank Book &amp; Accounts
+              </Text>
+              <Badge variant="outline" className="border-border bg-muted/40 px-1.5 py-0">
+                <Text style={{ fontSize: 8, fontWeight: '800', color: Theme.colors.text.primary }}>ADMIN ONLY</Text>
+              </Badge>
+              <Badge variant="outline" className="border-blue-500/30 bg-blue-500/10 px-1.5 py-0">
+                <Text style={{ fontSize: 8, fontWeight: '900', color: Theme.colors.status.info }}>ORNATE NX</Text>
+              </Badge>
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Text style={{ fontSize: 10, fontWeight: '700', color: Theme.colors.text.secondary }}>
+                Click to open Accounts Screen
+              </Text>
+              <ArrowUpRight size={13} color={Theme.colors.text.secondary} />
+            </View>
+          </View>
+
+          {/* Horizontal Layout: Bank/Cash KPIs on Left, Sparkline on Right */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
+              <View>
+                <Text style={{ fontSize: 9, fontWeight: '700', color: Theme.colors.text.secondary, textTransform: 'uppercase' }}>
+                  {bankBookSummary.hdfcName}
+                </Text>
+                <Text style={{ fontSize: 18, fontWeight: '900', color: Theme.colors.text.primary, marginTop: 1 }}>
+                  ₹{formatDrCr(bankBookSummary.hdfcClosing)}
+                </Text>
+                <Text style={{ fontSize: 9, color: Theme.colors.text.muted }}>
+                  In: ₹{(bankBookSummary.totalDr / 10000000).toFixed(2)}Cr • Out: ₹{(bankBookSummary.totalCr / 10000000).toFixed(2)}Cr
+                </Text>
+              </View>
+
+              <Separator orientation="vertical" style={{ height: 32 }} />
+
+              <View>
+                <Text style={{ fontSize: 9, fontWeight: '700', color: Theme.colors.text.secondary, textTransform: 'uppercase' }}>
+                  Cash Book
+                </Text>
+                <Text style={{ fontSize: 16, fontWeight: '900', color: Theme.colors.status.success, marginTop: 1 }}>
+                  ₹{formatDrCr(bankBookSummary.cashClosing)}
+                </Text>
+                <Text style={{ fontSize: 9, color: Theme.colors.text.muted }}>
+                  FY 2026-27 Closing
+                </Text>
+              </View>
+
+              <Separator orientation="vertical" style={{ height: 32 }} />
+
+              <View>
+                <Text style={{ fontSize: 9, fontWeight: '700', color: Theme.colors.text.secondary, textTransform: 'uppercase' }}>
+                  HDFC Card Recv.
+                </Text>
+                <Text style={{ fontSize: 16, fontWeight: '900', color: bankBookSummary.cardBalance >= 0 ? Theme.colors.text.primary : Theme.colors.status.error, marginTop: 1 }}>
+                  ₹{formatIndianCurrency(Math.abs(bankBookSummary.cardBalance))}
+                </Text>
+                <Text style={{ fontSize: 9, color: Theme.colors.text.muted }}>
+                  {bankBookSummary.txCount} FY entries
+                </Text>
+              </View>
+            </View>
+
+            {/* Right: Horizontal Bank Balance Sparkline */}
+            <View style={{ flex: 1, minWidth: 200, maxWidth: 420, alignItems: 'flex-end' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 }}>
+                <Text style={{ fontSize: 9, fontWeight: '700', color: Theme.colors.text.secondary }}>Bank Balance Trend</Text>
+                <Badge variant="outline" className="border-border bg-muted/40 px-1 py-0">
+                  <Text style={{ fontSize: 8, fontWeight: '800', color: Theme.colors.status.info }}>Monthly</Text>
+                </Badge>
+              </View>
+              <SparkLineChart
+                data={bankBookSummary.monthlySeries.map((m) => m.clBal)}
+                labels={bankBookSummary.monthlySeries.map((m) => m.label)}
+                plotType="line"
+                area={true}
+                curve="natural"
+                height={40}
+                showHighlight={true}
+                showTooltip={false}
+                color={Theme.colors.status.info}
+              />
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', width: '100%', marginTop: 2, paddingHorizontal: 4 }}>
+                {bankBookSummary.monthlySeries.map((m) => (
+                  <Text key={m.label} style={{ fontSize: 8, fontWeight: '600', color: Theme.colors.text.muted }}>
+                    {m.label}
+                  </Text>
+                ))}
+              </View>
+            </View>
+          </View>
+        </TouchableOpacity>
+      )}
+
+      {/* Live Recent Movements Activity */}
+      <Card className="border-border bg-card shadow-sm rounded-2xl overflow-hidden mb-6">
+        <CardHeader className="flex-row items-center justify-between pb-3 pt-4 px-5">
+          <View>
+            <CardTitle className="text-base font-bold text-foreground">Recent Movements</CardTitle>
+            <CardDescription className="text-xs text-muted-foreground">Live transaction and scan log</CardDescription>
+          </View>
+          <Badge variant="outline" className="border-border bg-muted/40">
+            <Text className="text-[10px] font-bold text-muted-foreground">{recentActivity.length} events</Text>
+          </Badge>
+        </CardHeader>
+
+        <CardContent className="px-5 pb-4 pt-0">
+          {recentActivity.length > 0 ? (
+            recentActivity.map((item, index) => {
+              const isLast = index === recentActivity.length - 1;
+              const isIncoming = item.type === 'IN';
+              return (
+                <TouchableOpacity 
+                  key={item.id} 
+                  onPress={() => onEstimation && onEstimation(item.items)}
+                  style={{ 
+                    flexDirection: 'row', 
+                    alignItems: 'center', 
+                    paddingVertical: 12,
+                    borderBottomWidth: isLast ? 0 : 1,
+                    borderBottomColor: Theme.colors.border 
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <View 
+                    style={{ 
+                      width: 36, 
+                      height: 36, 
+                      borderRadius: 10, 
+                      backgroundColor: isIncoming ? 'rgba(34, 197, 94, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                      alignItems: 'center', 
+                      justifyContent: 'center',
+                      marginRight: 12 
+                    }}
+                  >
+                    {isIncoming ? (
+                      <ArrowDownLeft size={18} color="#16a34a" />
+                    ) : (
+                      <ArrowUpRight size={18} color="#dc2626" />
+                    )}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 14, fontWeight: '700', color: Theme.colors.text.primary }} numberOfLines={1}>
+                      {item.items?.name || 'Stock Item'}
+                    </Text>
+                    <Text style={{ fontSize: 11, color: Theme.colors.text.muted, marginTop: 2 }}>
+                      {new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • {new Date(item.created_at).toLocaleDateString()}
+                    </Text>
+                  </View>
+                  <Badge 
+                    variant={isIncoming ? "default" : "destructive"}
+                    className={cn("px-2.5 py-0.5", isIncoming ? "bg-green-600" : "bg-red-600")}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '900', color: '#ffffff' }}>
+                      {isIncoming ? '+' : '-'}{item.quantity_changed}
+                    </Text>
+                  </Badge>
+                </TouchableOpacity>
+              );
+            })
+          ) : (
+            <View style={{ paddingVertical: 30, alignItems: 'center', justifyContent: 'center' }}>
+              <Clock size={32} color={Theme.colors.border} />
+              <Text style={{ color: Theme.colors.text.muted, marginTop: 8, fontSize: 13, fontWeight: '600' }}>
+                No recent movements recorded
+              </Text>
+            </View>
+          )}
+        </CardContent>
+      </Card>
+
       <MasterRatesModal isVisible={showRatesModal} onClose={() => setShowRatesModal(false)} />
       <EmployeeManagementModal isVisible={showEmployeesModal} onClose={() => setShowEmployeesModal(false)} />
       <UserManagementModal isVisible={showUsersModal} onClose={() => setShowUsersModal(false)} />
-      <View style={{ height: 40 }} />
     </ScrollView>
   );
 }
