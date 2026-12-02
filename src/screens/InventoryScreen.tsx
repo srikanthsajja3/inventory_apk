@@ -770,6 +770,8 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
   const scrollTimer = React.useRef<any>(null);
   const sequentialTimer = React.useRef<any>(null);
   const isFetching = React.useRef(false);
+  const activeRequestId = React.useRef(0);
+  const inMemoryFolderCache = React.useRef(new Map<string, { items: any[]; folders: any[]; stats: any[] }>());
 
   const viewabilityConfig = React.useRef({
     itemVisiblePercentThreshold: 0,
@@ -978,11 +980,28 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
   }, []);
 
   const fetchContents = React.useCallback(async (skipCache = false) => {
-    if (isFetching.current) return;
+    const requestId = ++activeRequestId.current;
     try {
       isFetching.current = true;
       const parentId = currentFolder ? currentFolder.id : null;
       const isVirtual = parentId === 'virtual-exhibition';
+      const cacheKey = `${parentId || 'root'}:${selectedLocation}`;
+
+      // 0. Clear previous folder's items immediately or swap to in-memory cache so old folder items never leak
+      if (skipCache) {
+        inMemoryFolderCache.current.clear();
+      }
+      const memoryCached = !skipCache ? inMemoryFolderCache.current.get(cacheKey) : undefined;
+      if (memoryCached) {
+        setItems(memoryCached.items);
+        setFolders(memoryCached.folders);
+        setStatsItems(memoryCached.stats);
+        setLoading(false);
+      } else {
+        setItems([]);
+        setFolders([]);
+        setStatsItems([]);
+      }
 
       // 1. FAST PATH: Instant display from local storage
       if (!skipCache && !isVirtual && selectedLocation === 'All Locations') {
@@ -991,16 +1010,23 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
           parentId ? Promise.resolve(null) : CacheService.getCategories(),
           CacheService.getFolderStats(parentId),
         ]);
+        if (requestId !== activeRequestId.current) return;
 
         if (cachedItems && cachedItems.length > 0) {
+          const foldersToSet = cachedFolders || [];
           setItems(cachedItems);
           if (cachedStats) setStatsItems(cachedStats);
-          if (cachedFolders) setFolders(cachedFolders);
+          if (cachedFolders) setFolders(foldersToSet);
+          inMemoryFolderCache.current.set(cacheKey, {
+            items: cachedItems,
+            folders: foldersToSet,
+            stats: cachedStats || [],
+          });
           setLoading(false); // Screen appears immediately
-        } else {
+        } else if (!memoryCached) {
           setLoading(true);
         }
-      } else {
+      } else if (!memoryCached) {
         setLoading(true);
       }
 
@@ -1016,6 +1042,7 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
             : supabase.from('categories').select('*').is('parent_id', null).order('name')
       ]);
 
+      if (requestId !== activeRequestId.current) return;
       if (catRes.error) throw catRes.error;
 
       const timerHours = settingsRes.data?.find(s => s.key === 'exhibition_timer_hours')?.value || 24;
@@ -1036,6 +1063,7 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
           exItemsQuery.order('name', { ascending: true }).range(0, PAGE_SIZE - 1)
         ]);
 
+        if (requestId !== activeRequestId.current) return;
         if (statsRes.error) throw statsRes.error;
         if (itemsRes.error) throw itemsRes.error;
 
@@ -1060,6 +1088,11 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
         setStatsItems(activeStatsItems);
         setItems(activeItems);
         setHasMoreItems((itemsRes.data || []).length === PAGE_SIZE);
+        inMemoryFolderCache.current.set(cacheKey, {
+          items: activeItems,
+          folders: [],
+          stats: activeStatsItems,
+        });
         return;
       }
 
@@ -1090,6 +1123,7 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
         itemsQuery.order('name', { ascending: true }).range(0, PAGE_SIZE - 1)
       ]);
 
+      if (requestId !== activeRequestId.current) return;
       if (statsRes.error) throw statsRes.error;
       if (itemsRes.error) throw itemsRes.error;
 
@@ -1114,6 +1148,11 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
       setStatsItems(filteredStatsItems);
       setItems(filteredPageItems);
       setHasMoreItems((itemsRes.data || []).length === PAGE_SIZE);
+      inMemoryFolderCache.current.set(cacheKey, {
+        items: filteredPageItems,
+        folders: combinedFolders,
+        stats: filteredStatsItems,
+      });
 
       // Save to local cache for instant future loads
       if (!isVirtual && selectedLocation === 'All Locations') {
@@ -1126,8 +1165,10 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
     } catch (error: any) { 
       console.error('Fetch Error:', error.message || error); 
     } finally { 
-      setLoading(false); 
-      isFetching.current = false;
+      if (requestId === activeRequestId.current) {
+        setLoading(false); 
+        isFetching.current = false;
+      }
     }
   }, [currentFolder, selectedLocation, allCategories]);
 
@@ -1313,27 +1354,29 @@ export default function InventoryScreen({ onEstimation }: { onEstimation: (item:
     setSelectedItem(null);
     setIsModalVisible(false);
 
-    const newHistory = [...history];
-    const prevFolder = newHistory.pop();
-    setHistory(newHistory);
-    setCurrentFolder(prevFolder || null);
-    
-    if (Platform.OS === 'web') {
-      const url = new URL(window.location.href);
-      url.searchParams.set('tab', 'inventory');
-      if (prevFolder?.id) {
-        url.searchParams.set('folderId', prevFolder.id);
-      } else {
-        url.searchParams.delete('folderId');
+    setHistory((prevHistory) => {
+      const newHistory = [...prevHistory];
+      const prevFolder = newHistory.length > 0 ? (newHistory.pop() || null) : null;
+      setCurrentFolder(prevFolder);
+
+      if (Platform.OS === 'web') {
+        const url = new URL(window.location.href);
+        url.searchParams.set('tab', 'inventory');
+        if (prevFolder?.id) {
+          url.searchParams.set('folderId', prevFolder.id);
+        } else {
+          url.searchParams.delete('folderId');
+        }
+        url.searchParams.delete('itemId');
+        window.history.pushState(
+          { type: 'folder', folderId: prevFolder?.id || null, folder: prevFolder || null, tab: 'inventory' },
+          '',
+          url.search
+        );
       }
-      url.searchParams.delete('itemId');
-      window.history.pushState(
-        { type: 'folder', folderId: prevFolder?.id || null, folder: prevFolder || null, tab: 'inventory' },
-        '',
-        url.search
-      );
-    }
-  }, [history]);
+      return newHistory;
+    });
+  }, []);
 
   useEffect(() => {
     const onBackPress = () => {

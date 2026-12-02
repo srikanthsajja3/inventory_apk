@@ -47,6 +47,12 @@
     "web": {
       "favicon": "./assets/favicon.png"
     },
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/302ae4d6-bf23-4d95-8cca-c9b37d97f8ee"
+    },
     "extra": {
       "eas": {
         "projectId": "302ae4d6-bf23-4d95-8cca-c9b37d97f8ee"
