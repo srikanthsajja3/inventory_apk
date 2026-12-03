@@ -23,6 +23,7 @@ import {
 } from './src/components/ui';
 import { LayoutDashboard, Package, Folder, Scan, History, Users, Settings, Lock, Eye, EyeOff, User as UserIcon, RefreshCw, ShoppingBag, Wallet, Receipt, PenTool, Sun, Moon, Coins, Menu, PanelLeftOpen, PanelLeftClose } from 'lucide-react-native';
 import { useRole } from './src/hooks/useRole';
+import Ferrofluid from './src/components/Ferrofluid';
 import { Theme, toggleTheme, initTheme } from './src/theme';
 import { cn } from './src/lib/utils';
 
@@ -264,7 +265,8 @@ export default function App() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
-  const { role, user, loading, login } = useRole();
+  const passwordInputRef = React.useRef<TextInput>(null);
+  const { role, user, loading, login, logout, permissions } = useRole();
 
   useEffect(() => {
     initTheme();
@@ -275,11 +277,16 @@ export default function App() {
   }, [isDesktop]);
 
   useEffect(() => {
-    // Redirect cashier users if activeTab is set to inventory
-    if (role === 'cashier' && activeTab === 'inventory') {
+    // Redirect users if activeTab is disabled by role permissions or desktop web
+    const scanDisabled = !permissions.canViewScan || (Platform.OS === 'web' && isDesktop);
+    if (role && activeTab === 'inventory' && !permissions.canViewInventory) {
+      setActiveTab('dashboard');
+    } else if (role && activeTab === 'scan' && scanDisabled) {
+      setActiveTab('dashboard');
+    } else if (role && activeTab === 'estimation' && !permissions.canViewEstimation) {
       setActiveTab('dashboard');
     }
-  }, [role, activeTab]);
+  }, [role, activeTab, permissions, isDesktop]);
 
   useEffect(() => {
     // Web specific history handling and URL sync
@@ -340,6 +347,35 @@ export default function App() {
     }
   }, [activeTab]);
 
+  // Global web keyboard shortcuts for quick tab switching (Alt+1..5)
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !user || typeof window === 'undefined') return;
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey) return;
+      const isInput = document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA';
+      if (isInput) return;
+
+      if (e.key === '1') {
+        e.preventDefault();
+        changeTab('dashboard');
+      } else if (e.key === '2' && permissions.canViewInventory) {
+        e.preventDefault();
+        changeTab('inventory');
+      } else if (e.key === '3' && permissions.canViewScan && !(Platform.OS === 'web' && isDesktop)) {
+        e.preventDefault();
+        changeTab('scan');
+      } else if (e.key === '4' && role === 'admin') {
+        e.preventDefault();
+        changeTab('sales');
+      } else if (e.key === '5') {
+        e.preventDefault();
+        changeTab('history');
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, [user, role, permissions, changeTab]);
+
   const handleLogin = async () => {
     if (!username || !password) {
       Alert.alert('Error', 'Please enter Username and Password');
@@ -363,10 +399,21 @@ export default function App() {
   const renderLogin = () => (
     <View style={styles.container} className={Theme.mode === 'dark' ? 'dark' : ''}>
       <View style={styles.mainWrapper}>
-        <SafeAreaView style={styles.loginContainer}>
+        <SafeAreaView style={[styles.loginContainer, { position: 'relative', overflow: 'hidden' }]}>
+          <Ferrofluid
+            colors={['#ffffff', '#ffffff', '#ffffff']}
+            spikeHeight={1}
+            sharpness={2.5}
+            tilt={48}
+            mouseInteraction
+            clickPulse
+            lightMode={Theme.mode === 'light'}
+            transparent={false}
+            color={Theme.colors.background}
+          />
           <StatusBar barStyle={Theme.mode === 'light' ? 'dark-content' : 'light-content'} />
           <TouchableOpacity 
-            style={[styles.themeToggleBtn, { position: 'absolute', top: 20, right: 20 }]} 
+            style={[styles.themeToggleBtn, { position: 'absolute', top: 20, right: 20, zIndex: 10 }]} 
             onPress={toggleTheme}
             accessibilityLabel="Toggle Theme"
           >
@@ -382,7 +429,7 @@ export default function App() {
               </>
             )}
           </TouchableOpacity>
-          <View style={[styles.loginContent, { maxWidth: 420, width: '100%', alignSelf: 'center' }]}>
+          <View style={[styles.loginContent, { maxWidth: 420, width: '100%', alignSelf: 'center', zIndex: 10 }]}>
             <Card className="w-full border-border bg-card shadow-2xl rounded-2xl p-6">
               <CardHeader className="items-center pb-4 pt-0">
                 <View style={styles.loginLogo}>
@@ -407,18 +454,26 @@ export default function App() {
                     value={username}
                     onChangeText={setUsername}
                     autoCapitalize="characters"
+                    returnKeyType="next"
+                    blurOnSubmit={false}
+                    onSubmitEditing={() => passwordInputRef.current?.focus()}
                   />
                 </View>
 
                 <View style={[styles.inputContainer, { backgroundColor: Theme.colors.background }]}>
                   <Lock size={20} color={Theme.colors.text.secondary} style={styles.inputIcon} />
                   <TextInput
+                    ref={passwordInputRef}
                     style={styles.input}
                     placeholder="Password"
                     placeholderTextColor={Theme.colors.text.muted}
                     secureTextEntry={!showPassword}
                     value={password}
                     onChangeText={setPassword}
+                    returnKeyType="go"
+                    onSubmitEditing={() => {
+                      if (!isLoggingIn) handleLogin();
+                    }}
                   />
                   <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeIcon}>
                     {showPassword ? <EyeOff size={20} color={Theme.colors.text.secondary} /> : <Eye size={20} color={Theme.colors.text.secondary} />}
@@ -502,8 +557,8 @@ export default function App() {
 
   const navTabs = [
     { name: 'dashboard', icon: LayoutDashboard, label: 'Dashboard' },
-    ...((role === 'admin' || role === 'inventory' || role === 'staff') ? [{ name: 'inventory', icon: Package, label: 'Inventory' }] : []),
-    { name: 'scan', icon: Scan, label: 'Scan & Audit' },
+    ...(permissions.canViewInventory ? [{ name: 'inventory', icon: Package, label: 'Inventory' }] : []),
+    ...(permissions.canViewScan && !(Platform.OS === 'web' && isDesktop) ? [{ name: 'scan', icon: Scan, label: 'Scan & Audit' }] : []),
     ...(role === 'admin' ? [{ name: 'vendor', icon: Users, label: 'Vendors' }] : []),
     { name: 'history', icon: History, label: 'History' },
   ];
@@ -529,6 +584,7 @@ export default function App() {
           user={user}
           onOpenGoldRate={handleUpdateGoldRate}
           onOpenStoneMaster={handleManageStones}
+          onLogout={logout}
         />
         <SidebarInset>
           {/* Header with SidebarTrigger */}

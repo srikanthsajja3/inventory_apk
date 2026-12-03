@@ -1574,7 +1574,7 @@ Billed By: ${soldBy}
                 <View>
                   <Text style={styles.modalTitle}>Edit Estimate Worksheet</Text>
                   <Text style={{ fontSize: 10, color: Theme.colors.text.secondary, fontWeight: '700', marginTop: 2 }}>
-                    {editItem.name} ({editItem.sku || 'N/A'}) • {editItem.purity} • G: {editItem.gross_wt}g | N: {editItem.net_wt}g
+                    {editItem.name} ({editItem.sku || 'N/A'}) • {editItem.purity} • N: {editItem.net_wt}g | G: {editItem.gross_wt}g
                   </Text>
                 </View>
                 <TouchableOpacity onPress={() => setEditItemId(null)} style={{ padding: 4 }}>

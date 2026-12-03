@@ -393,7 +393,7 @@ export default function SalesScreen({ onBack }: { onBack: () => void }) {
               </View>
 
               <Text style={{ fontSize: 11, color: Theme.colors.text.muted, marginTop: 4 }}>
-                Inv #{item.invoice_no?.trim()} • {item.invoice_date} • {Number(item.gross_weight).toFixed(2)}g Gross • {Number(item.net_weight).toFixed(2)}g Net
+                Inv #{item.invoice_no?.trim()} • {item.invoice_date} • {Number(item.net_weight).toFixed(2)}g Net • {Number(item.gross_weight).toFixed(2)}g Gross
               </Text>
 
               <View style={{ flexDirection: 'row', gap: 12, marginTop: 4 }}>

@@ -1,5 +1,5 @@
-import React, { useState, useId } from 'react';
-import { View, Text, StyleSheet, LayoutChangeEvent, TouchableOpacity, GestureResponderEvent } from 'react-native';
+import React, { useState, useId, useRef, useEffect } from 'react';
+import { View, Text, StyleSheet, LayoutChangeEvent, TouchableOpacity, GestureResponderEvent, Platform } from 'react-native';
 import Svg, { Path, Rect, Circle, Defs, LinearGradient, Stop, Line } from 'react-native-svg';
 import { Theme } from '../../theme';
 
@@ -85,22 +85,45 @@ export const SparkLineChart: React.FC<SparkLineChartProps> = ({
   onSelectIndex,
   style,
 }) => {
-  const [containerWidth, setContainerWidth] = useState<number>(fixedWidth || 200);
+  const [containerWidth, setContainerWidth] = useState<number | null>(fixedWidth || null);
   const [internalHoverIndex, setInternalHoverIndex] = useState<number | null>(null);
+  const containerRef = useRef<any>(null);
   const uniqueId = useId().replace(/[:]/g, '_');
   const gradientId = `sparkline_grad_${uniqueId}`;
 
   const onLayout = (e: LayoutChangeEvent) => {
-    if (!fixedWidth && e.nativeEvent.layout.width > 0) {
-      setContainerWidth(e.nativeEvent.layout.width);
+    const w = e.nativeEvent.layout.width;
+    if (!fixedWidth && w > 0) {
+      setContainerWidth(prev => (prev !== w ? w : prev));
     }
   };
 
-  if (!data || data.length === 0) {
-    return <View style={[{ height }, style]} />;
+  useEffect(() => {
+    if (fixedWidth || Platform.OS !== 'web') return;
+    const node = containerRef.current;
+    if (!node || typeof node.getBoundingClientRect !== 'function') return;
+
+    const updateWidth = () => {
+      const rect = node.getBoundingClientRect();
+      if (rect.width > 0) {
+        setContainerWidth(prev => (prev !== rect.width ? rect.width : prev));
+      }
+    };
+
+    updateWidth();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(() => updateWidth());
+      ro.observe(node);
+      return () => ro.disconnect();
+    }
+  }, [fixedWidth, data?.length]);
+
+  if (!data || data.length === 0 || (!fixedWidth && !containerWidth)) {
+    return <View ref={containerRef} onLayout={onLayout} style={[{ width: '100%', height }, style]} />;
   }
 
-  const effectiveWidth = fixedWidth || containerWidth;
+  const effectiveWidth = fixedWidth || containerWidth || 200;
   const strokeColor = colors?.stroke || color;
   const fillColor = colors?.fill || strokeColor;
   const highlightColor = colors?.highlight || strokeColor;
@@ -162,7 +185,10 @@ export const SparkLineChart: React.FC<SparkLineChartProps> = ({
 
   const handlePointerMove = (e: any) => {
     const native = e?.nativeEvent;
-    if (typeof native?.offsetX === 'number') {
+    if (Platform.OS === 'web' && typeof native?.clientX === 'number' && containerRef.current?.getBoundingClientRect) {
+      const rect = containerRef.current.getBoundingClientRect();
+      selectClosestByX(native.clientX - rect.left);
+    } else if (typeof native?.offsetX === 'number') {
       selectClosestByX(native.offsetX);
     } else if (typeof native?.locationX === 'number') {
       selectClosestByX(native.locationX);
@@ -180,6 +206,7 @@ export const SparkLineChart: React.FC<SparkLineChartProps> = ({
 
   return (
     <View
+      ref={containerRef}
       style={[{ width: '100%', height, position: 'relative' }, style]}
       onLayout={onLayout}
       onResponderMove={handlePointerMove}
@@ -190,7 +217,7 @@ export const SparkLineChart: React.FC<SparkLineChartProps> = ({
         onPress={handlePress}
         style={StyleSheet.absoluteFill}
       >
-        <Svg width="100%" height={height} viewBox={`0 0 ${effectiveWidth} ${height}`}>
+        <Svg width={effectiveWidth} height={height} viewBox={`0 0 ${effectiveWidth} ${height}`}>
           <Defs>
             <LinearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
               <Stop offset="0%" stopColor={fillColor} stopOpacity="0.45" />

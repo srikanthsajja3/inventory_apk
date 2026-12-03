@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, Image, TouchableOpacity } from 'react-native';
+import { View, Text, Image, TouchableOpacity, Platform } from 'react-native';
 import { 
   LayoutDashboard, 
   Package, 
@@ -18,7 +18,8 @@ import {
   Plus,
   Folder,
   QrCode,
-  X
+  X,
+  LogOut
 } from 'lucide-react-native';
 import {
   Sidebar,
@@ -43,6 +44,7 @@ import {
 } from './ui/sidebar';
 import { Badge } from './ui/badge';
 import { Theme, toggleTheme } from '../theme';
+import { useRole } from '../hooks/useRole';
 import { useRootCategories } from '../services/categoryStore';
 
 export interface AppSidebarProps {
@@ -54,6 +56,7 @@ export interface AppSidebarProps {
   user: any;
   onOpenGoldRate?: () => void;
   onOpenStoneMaster?: () => void;
+  onLogout?: () => void;
 }
 
 export function AppSidebar({
@@ -65,8 +68,10 @@ export function AppSidebar({
   user,
   onOpenGoldRate,
   onOpenStoneMaster,
+  onLogout,
 }: AppSidebarProps) {
   const { isMobile, setOpenMobile } = useSidebar();
+  const { permissions } = useRole();
   const [inventorySubOpen, setInventorySubOpen] = useState(true);
   const folders = useRootCategories();
 
@@ -142,9 +147,11 @@ export function AppSidebar({
         {/* Main Menu Group */}
         <SidebarGroup>
           <SidebarGroupLabel>Main Menu</SidebarGroupLabel>
-          <SidebarGroupAction onPress={() => handleSelectTab('scan')}>
-            <QrCode size={14} color={Theme.colors.text.secondary} />
-          </SidebarGroupAction>
+          {permissions.canViewScan && !(Platform.OS === 'web' && !isMobile) && (
+            <SidebarGroupAction onPress={() => handleSelectTab('scan')}>
+              <QrCode size={14} color={Theme.colors.text.secondary} />
+            </SidebarGroupAction>
+          )}
 
           <SidebarGroupContent>
             <SidebarMenu>
@@ -170,11 +177,11 @@ export function AppSidebar({
                 </SidebarMenuButton>
               </SidebarMenuItem>
 
-              {/* Inventory (with Dynamic Folders in SidebarMenuSub) */}
-              {(role === 'admin' || role === 'inventory' || role === 'staff') && (
+              {/* Inventory */}
+              {permissions.canViewInventory && (
                 <SidebarMenuItem>
                   <SidebarMenuButton
-                    isActive={activeTab === 'inventory' && !selectedFolder}
+                    isActive={activeTab === 'inventory'}
                     onPress={() => handleSelectFolder(null)}
                   >
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -187,105 +194,15 @@ export function AppSidebar({
                         Inventory
                       </Text>
                     </View>
-                    <TouchableOpacity 
-                      onPress={(e) => {
-                        e.stopPropagation?.();
-                        setInventorySubOpen(!inventorySubOpen);
-                      }}
-                      style={{ padding: 4 }}
-                    >
-                      {inventorySubOpen ? (
-                        <ChevronDown size={14} color={Theme.colors.text.muted} />
-                      ) : (
-                        <ChevronRight size={14} color={Theme.colors.text.muted} />
-                      )}
-                    </TouchableOpacity>
+                    <SidebarMenuAction onPress={() => handleSelectFolder(null)}>
+                      <ChevronRight size={14} color={Theme.colors.text.muted} />
+                    </SidebarMenuAction>
                   </SidebarMenuButton>
-
-                  {/* Nested Folders & Trays SidebarMenuSub */}
-                  {inventorySubOpen && (
-                    <SidebarMenuSub>
-                      {/* All Stock Items (Root) */}
-                      <SidebarMenuSubItem>
-                        <SidebarMenuSubButton 
-                          isActive={activeTab === 'inventory' && !selectedFolder}
-                          onPress={() => handleSelectFolder(null)}
-                        >
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                            <Package size={13} color={activeTab === 'inventory' && !selectedFolder ? Theme.colors.text.primary : Theme.colors.text.secondary} />
-                            <Text style={{ 
-                              fontSize: 12, 
-                              fontWeight: activeTab === 'inventory' && !selectedFolder ? '700' : '500', 
-                              color: activeTab === 'inventory' && !selectedFolder ? Theme.colors.text.primary : Theme.colors.text.secondary 
-                            }}>
-                              All Stock Items
-                            </Text>
-                          </View>
-                        </SidebarMenuSubButton>
-                      </SidebarMenuSubItem>
-
-                      {/* Exhibition Virtual Tray */}
-                      <SidebarMenuSubItem>
-                        <SidebarMenuSubButton 
-                          isActive={activeTab === 'inventory' && selectedFolder?.id === 'virtual-exhibition'}
-                          onPress={() => handleSelectFolder({ id: 'virtual-exhibition', name: 'Exhibition', isVirtual: true })}
-                        >
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                            <QrCode size={13} color={activeTab === 'inventory' && selectedFolder?.id === 'virtual-exhibition' ? Theme.colors.text.primary : Theme.colors.text.secondary} />
-                            <Text style={{ 
-                              fontSize: 12, 
-                              fontWeight: activeTab === 'inventory' && selectedFolder?.id === 'virtual-exhibition' ? '700' : '500', 
-                              color: activeTab === 'inventory' && selectedFolder?.id === 'virtual-exhibition' ? Theme.colors.text.primary : Theme.colors.text.secondary 
-                            }}>
-                              Exhibition Tray
-                            </Text>
-                          </View>
-                        </SidebarMenuSubButton>
-                      </SidebarMenuSubItem>
-
-                      {/* Store Category Folders */}
-                      {folders.map((folder) => {
-                        const isFolderActive = activeTab === 'inventory' && selectedFolder?.id === folder.id;
-                        return (
-                          <SidebarMenuSubItem key={folder.id}>
-                            <SidebarMenuSubButton 
-                              isActive={isFolderActive}
-                              onPress={() => handleSelectFolder(folder)}
-                            >
-                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-                                <Folder 
-                                  size={13} 
-                                  color={isFolderActive ? Theme.colors.text.primary : Theme.colors.text.secondary} 
-                                />
-                                <Text 
-                                  numberOfLines={1} 
-                                  style={{ 
-                                    fontSize: 12, 
-                                    fontWeight: isFolderActive ? '700' : '500', 
-                                    color: isFolderActive ? Theme.colors.text.primary : Theme.colors.text.secondary,
-                                    flex: 1 
-                                  }}
-                                >
-                                  {folder.name}
-                                </Text>
-                              </View>
-                              {folder.item_count !== undefined && folder.item_count > 0 && (
-                                <SidebarMenuBadge>
-                                  <Text style={{ fontSize: 9, fontWeight: '700', color: Theme.colors.text.secondary }}>
-                                    {folder.item_count}
-                                  </Text>
-                                </SidebarMenuBadge>
-                              )}
-                            </SidebarMenuSubButton>
-                          </SidebarMenuSubItem>
-                        );
-                      })}
-                    </SidebarMenuSub>
-                  )}
                 </SidebarMenuItem>
               )}
 
               {/* Scan & Audit */}
+              {permissions.canViewScan && !(Platform.OS === 'web' && !isMobile) && (
               <SidebarMenuItem>
                 <SidebarMenuButton
                   isActive={activeTab === 'scan'}
@@ -306,6 +223,7 @@ export function AppSidebar({
                   </SidebarMenuAction>
                 </SidebarMenuButton>
               </SidebarMenuItem>
+              )}
 
               {/* Sales Intelligence (Admin Only) */}
               {role === 'admin' && (
@@ -471,33 +389,59 @@ export function AppSidebar({
             </View>
           </View>
 
-          <TouchableOpacity
-            onPress={toggleTheme}
-            activeOpacity={0.7}
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 6,
-              paddingVertical: 7,
-              borderRadius: 8,
-              backgroundColor: Theme.colors.background,
-              borderWidth: 1,
-              borderColor: Theme.colors.border,
-            }}
-          >
-            {Theme.mode === 'light' ? (
-              <>
-                <Moon size={13} color={Theme.colors.text.primary} />
-                <Text style={{ fontSize: 11, fontWeight: '600', color: Theme.colors.text.primary }}>Dark Mode</Text>
-              </>
-            ) : (
-              <>
-                <Sun size={13} color={Theme.colors.text.primary} />
-                <Text style={{ fontSize: 11, fontWeight: '600', color: Theme.colors.text.primary }}>Light Mode</Text>
-              </>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            <TouchableOpacity
+              onPress={toggleTheme}
+              activeOpacity={0.7}
+              style={{
+                flex: 1,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                paddingVertical: 7,
+                borderRadius: 8,
+                backgroundColor: Theme.colors.background,
+                borderWidth: 1,
+                borderColor: Theme.colors.border,
+              }}
+            >
+              {Theme.mode === 'light' ? (
+                <>
+                  <Moon size={13} color={Theme.colors.text.primary} />
+                  <Text style={{ fontSize: 11, fontWeight: '600', color: Theme.colors.text.primary }}>Dark</Text>
+                </>
+              ) : (
+                <>
+                  <Sun size={13} color={Theme.colors.text.primary} />
+                  <Text style={{ fontSize: 11, fontWeight: '600', color: Theme.colors.text.primary }}>Light</Text>
+                </>
+              )}
+            </TouchableOpacity>
+
+            {onLogout && (
+              <TouchableOpacity
+                onPress={onLogout}
+                activeOpacity={0.7}
+                accessibilityLabel="Logout"
+                style={{
+                  flex: 1,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  paddingVertical: 7,
+                  borderRadius: 8,
+                  backgroundColor: Theme.colors.background,
+                  borderWidth: 1,
+                  borderColor: 'rgba(239, 68, 68, 0.35)',
+                }}
+              >
+                <LogOut size={13} color={Theme.colors.status.error} />
+                <Text style={{ fontSize: 11, fontWeight: '700', color: Theme.colors.status.error }}>Logout</Text>
+              </TouchableOpacity>
             )}
-          </TouchableOpacity>
+          </View>
         </View>
       </SidebarFooter>
 

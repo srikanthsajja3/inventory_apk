@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Modal, View, StyleSheet, TouchableOpacity, Text, Platform, StatusBar, useWindowDimensions } from 'react-native';
+import { Modal, View, StyleSheet, TouchableOpacity, Text, Platform, StatusBar, useWindowDimensions, ActivityIndicator } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { ImageZoom, ImageZoomRef, ZOOM_TYPE } from '@likashefqet/react-native-image-zoom';
 import { getOptimizedImageUrl } from '../utils/images';
@@ -27,14 +27,87 @@ const ImageModal: React.FC<ImageModalProps> = ({ visible, onClose, urls, initial
 
   const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const [showUI, setShowUI] = useState(true);
+  const [isImageLoading, setIsImageLoading] = useState(true);
   const zoomRef = useRef<ImageZoomRef>(null);
 
-  // Sync index and reset UI on visibility or initialIndex change
+  const urlsKey = (urls || []).join('|');
+  const safeIndex = urls && urls.length > 0 ? Math.min(Math.max(0, currentIndex), urls.length - 1) : 0;
+  const currentUrl = urls && urls.length > 0 ? urls[safeIndex] : '';
+  const fullImageUrl = currentUrl
+    ? getOptimizedImageUrl(currentUrl, {
+        width: 1200,
+        quality: 90,
+        format: 'origin',
+      })
+    : '';
+
+  // Sync index and reset UI on visibility, initialIndex, or gallery change
   useEffect(() => {
     setCurrentIndex(initialIndex);
     setShowUI(true);
+    setIsImageLoading(true);
     zoomRef.current?.reset();
-  }, [initialIndex, visible]);
+  }, [initialIndex, visible, urlsKey]);
+
+  // Reliable image load tracking on web (including cached images) + safety timeout
+  useEffect(() => {
+    if (!visible || !fullImageUrl) return;
+    let cancelled = false;
+    setIsImageLoading(true);
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const img = new window.Image();
+      img.onload = () => {
+        if (!cancelled) setIsImageLoading(false);
+      };
+      img.onerror = () => {
+        if (!cancelled) setIsImageLoading(false);
+      };
+      img.src = fullImageUrl;
+      if (img.complete) {
+        setIsImageLoading(false);
+      }
+    }
+
+    const fallbackTimer = setTimeout(() => {
+      if (!cancelled) setIsImageLoading(false);
+    }, 5000);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(fallbackTimer);
+    };
+  }, [visible, fullImageUrl]);
+
+  // Desktop web keyboard support: Escape to close, Left/Right arrows to navigate
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !visible || typeof window === 'undefined') return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        if (safeIndex < urls.length - 1) {
+          setIsImageLoading(true);
+          setCurrentIndex(safeIndex + 1);
+          setShowUI(true);
+          zoomRef.current?.reset();
+        }
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        if (safeIndex > 0) {
+          setIsImageLoading(true);
+          setCurrentIndex(safeIndex - 1);
+          setShowUI(true);
+          zoomRef.current?.reset();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [visible, safeIndex, urls?.length, onClose]);
 
   // Desktop web wheel support
   useEffect(() => {
@@ -62,30 +135,25 @@ const ImageModal: React.FC<ImageModalProps> = ({ visible, onClose, urls, initial
     }
   }, [visible]);
 
-  if (!urls || urls.length === 0) return null;
+  if (!visible || !urls || urls.length === 0) return null;
 
   const handleNext = () => {
-    if (currentIndex < urls.length - 1) {
-      setCurrentIndex(currentIndex + 1);
+    if (safeIndex < urls.length - 1) {
+      setIsImageLoading(true);
+      setCurrentIndex(safeIndex + 1);
       setShowUI(true);
       zoomRef.current?.reset();
     }
   };
 
   const handlePrev = () => {
-    if (currentIndex > 0) {
-      setCurrentIndex(currentIndex - 1);
+    if (safeIndex > 0) {
+      setIsImageLoading(true);
+      setCurrentIndex(safeIndex - 1);
       setShowUI(true);
       zoomRef.current?.reset();
     }
   };
-
-  const currentUrl = urls[currentIndex];
-  const fullImageUrl = getOptimizedImageUrl(currentUrl, {
-    width: 1200,
-    quality: 90,
-    format: 'origin',
-  });
 
   return (
     <Modal
@@ -105,7 +173,7 @@ const ImageModal: React.FC<ImageModalProps> = ({ visible, onClose, urls, initial
           {/* Counter Overlay */}
           {showUI && (
             <View style={styles.counterOverlay}>
-              <Text style={styles.counterText}>{currentIndex + 1} / {urls.length}</Text>
+              <Text style={styles.counterText}>{safeIndex + 1} / {urls.length}</Text>
             </View>
           )}
 
@@ -114,17 +182,23 @@ const ImageModal: React.FC<ImageModalProps> = ({ visible, onClose, urls, initial
             {/* Previous Photo Button */}
             {urls.length > 1 && showUI && (
               <TouchableOpacity
-                style={[styles.navButton, styles.leftButton, currentIndex === 0 && styles.disabledButton]}
+                style={[styles.navButton, styles.leftButton, safeIndex === 0 && styles.disabledButton]}
                 onPress={handlePrev}
-                disabled={currentIndex === 0}
+                disabled={safeIndex === 0}
                 activeOpacity={0.7}
               >
-                <ChevronLeft size={32} color={currentIndex === 0 ? '#555' : '#fff'} />
+                <ChevronLeft size={32} color={safeIndex === 0 ? '#555' : '#fff'} />
               </TouchableOpacity>
             )}
 
+            {isImageLoading && (
+              <View pointerEvents="none" style={{ position: 'absolute', zIndex: 5, alignItems: 'center', justifyContent: 'center' }}>
+                <ActivityIndicator size="large" color="#ffffff" />
+              </View>
+            )}
+
             <ImageZoom
-              key={currentUrl}
+              key={fullImageUrl}
               ref={zoomRef}
               uri={fullImageUrl}
               minScale={1}
@@ -134,6 +208,10 @@ const ImageModal: React.FC<ImageModalProps> = ({ visible, onClose, urls, initial
               isSingleTapEnabled={true}
               isPinchEnabled={true}
               isPanEnabled={true}
+              onLoadStart={Platform.OS === 'web' ? undefined : () => setIsImageLoading(true)}
+              onLoad={() => setIsImageLoading(false)}
+              onLoadEnd={() => setIsImageLoading(false)}
+              onError={() => setIsImageLoading(false)}
               onDoubleTap={(zoomType) => {
                 setShowUI(zoomType === ZOOM_TYPE.ZOOM_OUT);
               }}
@@ -147,12 +225,12 @@ const ImageModal: React.FC<ImageModalProps> = ({ visible, onClose, urls, initial
             {/* Next Photo Button */}
             {urls.length > 1 && showUI && (
               <TouchableOpacity
-                style={[styles.navButton, styles.rightButton, currentIndex === urls.length - 1 && styles.disabledButton]}
+                style={[styles.navButton, styles.rightButton, safeIndex === urls.length - 1 && styles.disabledButton]}
                 onPress={handleNext}
-                disabled={currentIndex === urls.length - 1}
+                disabled={safeIndex === urls.length - 1}
                 activeOpacity={0.7}
               >
-                <ChevronRight size={32} color={currentIndex === urls.length - 1 ? '#555' : '#fff'} />
+                <ChevronRight size={32} color={safeIndex === urls.length - 1 ? '#555' : '#fff'} />
               </TouchableOpacity>
             )}
           </View>
@@ -163,16 +241,16 @@ const ImageModal: React.FC<ImageModalProps> = ({ visible, onClose, urls, initial
               <Text style={styles.titleText}>{title}</Text>
               {(netWt !== undefined || grossWt !== undefined) && (
                 <View style={styles.weightRow}>
-                  {grossWt !== undefined && (
-                    <View style={styles.weightBadge}>
-                      <Text style={styles.weightLabel}>GROSS:</Text>
-                      <Text style={styles.weightValue}>{grossWt}g</Text>
-                    </View>
-                  )}
                   {netWt !== undefined && (
                     <View style={styles.weightBadge}>
                       <Text style={styles.weightLabel}>NET:</Text>
                       <Text style={styles.weightValue}>{netWt}g</Text>
+                    </View>
+                  )}
+                  {grossWt !== undefined && (
+                    <View style={styles.weightBadge}>
+                      <Text style={styles.weightLabel}>GROSS:</Text>
+                      <Text style={styles.weightValue}>{grossWt}g</Text>
                     </View>
                   )}
                 </View>

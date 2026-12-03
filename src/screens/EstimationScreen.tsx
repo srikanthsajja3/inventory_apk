@@ -500,7 +500,7 @@ const SpreadsheetRow = ({ label, subLabel, weight, rate, amount, onWeightChange,
 export default function EstimationScreen({ route, navigation }: any) {
   const { item } = route.params;
   const { width } = useWindowDimensions();
-  const { role, user } = useRole();
+  const { role, user, permissions } = useRole();
   const isTablet = width > 768;
   const [loading, setLoading] = useState(true);
   const [stoneMaster, setStoneMaster] = useState<StoneMaster[]>([]);
@@ -781,13 +781,13 @@ export default function EstimationScreen({ route, navigation }: any) {
   };
 
   const handleTouchStart = (e: any) => {
-    if (role !== 'admin') return;
+    if (!permissions.canViewPurchaseCost) return;
     const y = e.nativeEvent.pageY || e.nativeEvent.clientY || (e.nativeEvent.touches && e.nativeEvent.touches[0]?.clientY) || 0;
     startYRef.current = y;
   };
 
   const handleTouchEnd = (e: any) => {
-    if (role !== 'admin' || startYRef.current === null) return;
+    if (!permissions.canViewPurchaseCost || startYRef.current === null) return;
     const endY = e.nativeEvent.pageY || e.nativeEvent.clientY || (e.nativeEvent.changedTouches && e.nativeEvent.changedTouches[0]?.clientY) || 0;
     const dragDistance = startYRef.current - endY;
     
@@ -1411,7 +1411,7 @@ Billed By: ${soldBy}
 
   if (loading) return <View style={styles.center}><ActivityIndicator size="large" color={Theme.colors.primary} /></View>;
 
-  if (role === 'admin' && showAdminInsights) {
+  if (permissions.canViewPurchaseCost && showAdminInsights) {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: Theme.colors.background }]}>
         {/* Fresh Page 2 Header */}
@@ -1535,7 +1535,7 @@ Billed By: ${soldBy}
           <Text style={[styles.headerTitle, { fontSize: isTablet ? 20 : 16 }]}>Bill Estimator</Text>
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          {role === 'admin' && (
+          {permissions.canViewPurchaseCost && (
             <TouchableOpacity 
               onPress={() => setShowAdminInsights(prev => !prev)} 
               style={[styles.refreshBtn, { backgroundColor: Theme.colors.primary + '15', borderRadius: 8 }]}
@@ -1936,12 +1936,12 @@ Billed By: ${soldBy}
                     <Text style={styles.receiptValue}>{soldInvoiceData.purity}</Text>
                   </View>
                   <View style={styles.receiptRow}>
-                    <Text style={styles.receiptLabel}>Gross Wt:</Text>
-                    <Text style={styles.receiptValue}>{soldInvoiceData.grossWt}g</Text>
-                  </View>
-                  <View style={styles.receiptRow}>
                     <Text style={styles.receiptLabel}>Net Wt:</Text>
                     <Text style={styles.receiptValue}>{soldInvoiceData.netWt}g</Text>
+                  </View>
+                  <View style={styles.receiptRow}>
+                    <Text style={styles.receiptLabel}>Gross Wt:</Text>
+                    <Text style={styles.receiptValue}>{soldInvoiceData.grossWt}g</Text>
                   </View>
                   <View style={styles.receiptRow}>
                     <Text style={styles.receiptLabel}>Gold Rate:</Text>

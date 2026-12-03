@@ -264,7 +264,8 @@ interface ItemFolderModalProps {
 }
 
 export default function ItemFolderModal({ isVisible, onClose, onSave, currentFolderId, initialData }: ItemFolderModalProps) {
-  const { role } = useRole();
+  const { role, permissions } = useRole();
+  const isPhotoOnly = !permissions.canEditItems;
   const [type, setType] = useState<'item' | 'folder'>('item');
   const [loading, setLoading] = useState(false);
   const [images, setImages] = useState<any[]>([]); 
@@ -629,7 +630,7 @@ export default function ItemFolderModal({ isVisible, onClose, onSave, currentFol
   };
 
   const handleSave = async () => {
-    if (role !== 'staff' && !form.name) {
+    if (!isPhotoOnly && !form.name) {
       Alert.alert('Error', 'Please enter a name');
       return;
     }
@@ -639,7 +640,7 @@ export default function ItemFolderModal({ isVisible, onClose, onSave, currentFol
       
       const { urls, thumbnails } = await uploadImages(images);
 
-      if (role === 'staff') {
+      if (isPhotoOnly) {
         if (initialData && initialData.id) {
           const updatePayload: any = {
             image_url: urls[0] || null,
@@ -750,13 +751,13 @@ export default function ItemFolderModal({ isVisible, onClose, onSave, currentFol
       >
         <View style={styles.modalContent}>
           <View style={styles.header}>
-            <Text style={styles.modalTitle}>{role === 'staff' ? 'Upload Product Photo' : `${isEdit ? 'Edit' : 'Add New'} ${type === 'item' ? 'Item' : 'Folder'}`}</Text>
+            <Text style={styles.modalTitle}>{isPhotoOnly ? 'Upload Product Photo' : `${isEdit ? 'Edit' : 'Add New'} ${type === 'item' ? 'Item' : 'Folder'}`}</Text>
             <TouchableOpacity onPress={onClose} style={styles.closeButton}>
               <X size={24} color="#64748b" />
             </TouchableOpacity>
           </View>
 
-          {role !== 'staff' && !isEdit && (
+          {!isPhotoOnly && !isEdit && (
             <View style={styles.typeSelector}>
               <TouchableOpacity 
                 style={[styles.typeBtn, type === 'item' && styles.typeBtnActive]} 
@@ -776,7 +777,7 @@ export default function ItemFolderModal({ isVisible, onClose, onSave, currentFol
           )}
 
           <ScrollView style={styles.form} showsVerticalScrollIndicator={false}>
-            {role === 'staff' ? (
+            {isPhotoOnly ? (
               <View style={{ paddingVertical: 10 }}>
                 <View style={{ backgroundColor: Theme.colors.surface, padding: 16, borderRadius: 14, marginBottom: 20, borderWidth: 1, borderColor: Theme.colors.border }}>
                   <Text style={{ fontSize: 10, fontWeight: '900', color: Theme.colors.primary, letterSpacing: 1, marginBottom: 4 }}>PRODUCT DETAILS</Text>
@@ -1148,8 +1149,8 @@ export default function ItemFolderModal({ isVisible, onClose, onSave, currentFol
                 <ActivityIndicator color="white" />
               ) : (
                 <>
-                  {role === 'staff' ? <Camera size={20} color="white" /> : (isEdit ? <Edit3 size={20} color="white" /> : <Save size={20} color="white" />)}
-                  <Text style={styles.saveButtonText}>{role === 'staff' ? 'Save Photo' : `${isEdit ? 'Update' : 'Save'} ${type === 'item' ? 'Item' : 'Folder'}`}</Text>
+                  {isPhotoOnly ? <Camera size={20} color="white" /> : (isEdit ? <Edit3 size={20} color="white" /> : <Save size={20} color="white" />)}
+                  <Text style={styles.saveButtonText}>{isPhotoOnly ? 'Save Photo' : `${isEdit ? 'Update' : 'Save'} ${type === 'item' ? 'Item' : 'Folder'}`}</Text>
                 </>
               )}
             </TouchableOpacity>

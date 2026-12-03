@@ -311,7 +311,7 @@ export default function ScanScreen({ onEstimation }: { onEstimation?: (item: any
     );
   };
 
-  const { role, user } = useRole();
+  const { role, user, permissions } = useRole();
   const { calculateEstimation } = useJewelryCalc();
 
   const [showManualInput, setShowManualInput] = useState(Platform.OS === 'web');
@@ -762,34 +762,51 @@ export default function ScanScreen({ onEstimation }: { onEstimation?: (item: any
                     <Text style={styles.doneBtnText}>Clear</Text>
                   </TouchableOpacity>
 
-                  {role === 'staff' ? (
+                  {!permissions.canEditItems ? (
                     <>
-                      <TouchableOpacity 
-                        style={[styles.estimateBtn, { backgroundColor: Theme.colors.primary, flex: 1.3 }]}
-                        onPress={() => setIsEditModalVisible(true)}
-                      >
-                        <Camera size={18} color={Theme.colors.text.black} />
-                        <Text style={[styles.doneBtnText, { color: Theme.colors.text.black }]}>Photo</Text>
-                      </TouchableOpacity>
+                      {permissions.canUploadPhotos && (
+                        <TouchableOpacity 
+                          style={[styles.estimateBtn, { backgroundColor: Theme.colors.primary, flex: 1.3 }]}
+                          onPress={() => setIsEditModalVisible(true)}
+                        >
+                          <Camera size={18} color={Theme.colors.text.black} />
+                          <Text style={[styles.doneBtnText, { color: Theme.colors.text.black }]}>Photo</Text>
+                        </TouchableOpacity>
+                      )}
 
-                      <TouchableOpacity 
-                        style={styles.estimateBtn}
-                        onPress={() => onEstimation && onEstimation(itemFound)}
-                      >
-                        <Calculator size={18} color="white" />
-                        <Text style={styles.doneBtnText}>Est</Text>
-                      </TouchableOpacity>
+                      {permissions.canSellItems && (
+                        <TouchableOpacity 
+                          style={[styles.estimateBtn, { backgroundColor: Theme.colors.status.success }]}
+                          onPress={() => setShowSellModal(true)}
+                          disabled={itemFound.quantity <= 0}
+                        >
+                          <ShoppingBag size={18} color="white" />
+                          <Text style={styles.doneBtnText}>Sell</Text>
+                        </TouchableOpacity>
+                      )}
+
+                      {permissions.canViewEstimation && (
+                        <TouchableOpacity 
+                          style={styles.estimateBtn}
+                          onPress={() => onEstimation && onEstimation(itemFound)}
+                        >
+                          <Calculator size={18} color="white" />
+                          <Text style={styles.doneBtnText}>Est</Text>
+                        </TouchableOpacity>
+                      )}
                     </>
                   ) : (
                     <>
-                      <TouchableOpacity 
-                        style={[styles.estimateBtn, { backgroundColor: Theme.colors.status.success }]}
-                        onPress={() => setShowSellModal(true)}
-                        disabled={itemFound.quantity <= 0}
-                      >
-                        <ShoppingBag size={18} color="white" />
-                        <Text style={styles.doneBtnText}>Sell</Text>
-                      </TouchableOpacity>
+                      {permissions.canSellItems && (
+                        <TouchableOpacity 
+                          style={[styles.estimateBtn, { backgroundColor: Theme.colors.status.success }]}
+                          onPress={() => setShowSellModal(true)}
+                          disabled={itemFound.quantity <= 0}
+                        >
+                          <ShoppingBag size={18} color="white" />
+                          <Text style={styles.doneBtnText}>Sell</Text>
+                        </TouchableOpacity>
+                      )}
 
                       <TouchableOpacity 
                         style={[styles.estimateBtn, { backgroundColor: '#1e293b' }]}
@@ -807,13 +824,15 @@ export default function ScanScreen({ onEstimation }: { onEstimation?: (item: any
                         <Text style={[styles.doneBtnText, { color: Theme.colors.primary }]}>Edit</Text>
                       </TouchableOpacity>
 
-                      <TouchableOpacity 
-                        style={styles.estimateBtn}
-                        onPress={() => onEstimation && onEstimation(itemFound)}
-                      >
-                        <Calculator size={18} color="white" />
-                        <Text style={styles.doneBtnText}>Est</Text>
-                      </TouchableOpacity>
+                      {permissions.canViewEstimation && (
+                        <TouchableOpacity 
+                          style={styles.estimateBtn}
+                          onPress={() => onEstimation && onEstimation(itemFound)}
+                        >
+                          <Calculator size={18} color="white" />
+                          <Text style={styles.doneBtnText}>Est</Text>
+                        </TouchableOpacity>
+                      )}
                     </>
                   )}
 
@@ -836,7 +855,7 @@ export default function ScanScreen({ onEstimation }: { onEstimation?: (item: any
               </Text>
               
               <View style={styles.notFoundActions}>
-                {role !== 'staff' && (
+                {permissions.canAddItems && (
                   <TouchableOpacity 
                     style={styles.addBtn} 
                     onPress={() => setIsNewItemModalVisible(true)}

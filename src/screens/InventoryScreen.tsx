@@ -576,25 +576,82 @@ const styles = StyleSheet.create({
   },
 });
 
-const FolderCard = React.memo(({ item, onNavigate, onShowOptions, selectionMode, isSelected, onSelect, onLongPress, viewMode, role, cardWidth, cardHeight }: any) => (
-  <TouchableOpacity 
-    style={[
-      viewMode === 'grid' 
-        ? [styles.folderCardGrid, cardWidth ? { width: cardWidth, height: cardHeight, maxWidth: cardWidth, flexGrow: 0, flexShrink: 0 } : null] 
-        : styles.folderCard, 
-      isSelected && styles.selectedCard
-    ]} 
-    onPress={() => selectionMode ? onSelect(item) : onNavigate(item)}
-    onLongPress={() => {
-      if (!selectionMode) {
-        onLongPress(item, 'folder');
-      } else {
-        onSelect(item);
+const WebDragDropBox = ({
+  cardId,
+  draggable,
+  onDragStart,
+  onDragEnd,
+  onDragOver,
+  onDragLeave,
+  onDrop,
+  onContextMenu,
+  style,
+  children,
+}: any) => {
+  if (Platform.OS !== 'web') {
+    return <>{children}</>;
+  }
+  return React.createElement(
+    'div',
+    {
+      'data-inventory-card-id': cardId || undefined,
+      draggable: Boolean(draggable),
+      onDragStart,
+      onDragEnd,
+      onDragOver,
+      onDragLeave,
+      onDrop,
+      onContextMenu,
+      style: {
+        display: 'flex',
+        flexDirection: 'column',
+        userSelect: 'none',
+        WebkitUserSelect: 'none',
+        cursor: draggable ? 'grab' : undefined,
+        ...style,
+      },
+    },
+    children
+  );
+};
+
+const FolderCard = React.memo(({ item, onNavigate, onShowOptions, selectionMode, isSelected, onSelect, onLongPress, viewMode, role, cardWidth, cardHeight, canDrag, isDropTarget, onDragStartItem, onDragEndItem, onDragOverFolder, onDragLeaveFolder, onDropOnFolder, onContextMenuTarget }: any) => (
+  <WebDragDropBox
+    cardId={item.id}
+    draggable={Boolean(canDrag && !item.isVirtual)}
+    onDragStart={(e: any) => onDragStartItem?.(e, item, 'folder')}
+    onDragEnd={() => onDragEndItem?.()}
+    onDragOver={(e: any) => onDragOverFolder?.(e, item)}
+    onDragLeave={() => onDragLeaveFolder?.(item)}
+    onDrop={(e: any) => onDropOnFolder?.(e, item)}
+    onContextMenu={(e: any) => {
+      if (!item.isVirtual) {
+        e.preventDefault?.();
+        e.stopPropagation?.();
+        onContextMenuTarget?.(e, item, 'folder');
       }
     }}
-    delayLongPress={250}
-    activeOpacity={0.7}
+    style={viewMode === 'grid' && cardWidth ? { width: cardWidth, height: cardHeight } : { width: '100%' }}
   >
+    <TouchableOpacity 
+      style={[
+        viewMode === 'grid' 
+          ? [styles.folderCardGrid, cardWidth ? { width: cardWidth, height: cardHeight, maxWidth: cardWidth, flexGrow: 0, flexShrink: 0 } : null] 
+          : styles.folderCard, 
+        isSelected && styles.selectedCard,
+        isDropTarget && { borderColor: Theme.colors.status.success, borderWidth: 2, backgroundColor: Theme.colors.status.success + '18' }
+      ]} 
+      onPress={() => selectionMode ? onSelect(item) : onNavigate(item)}
+      onLongPress={() => {
+        if (!selectionMode) {
+          onLongPress(item, 'folder');
+        } else {
+          onSelect(item);
+        }
+      }}
+      delayLongPress={250}
+      activeOpacity={0.7}
+    >
     {selectionMode && (
       <View style={styles.selectionIndicator}>
         {isSelected ? (
@@ -623,36 +680,51 @@ const FolderCard = React.memo(({ item, onNavigate, onShowOptions, selectionMode,
         <ChevronRight size={16} color={Theme.colors.text.secondary} />
       </View>
     )}
-  </TouchableOpacity>
+    </TouchableOpacity>
+  </WebDragDropBox>
 ), (prevProps, nextProps) => {
   return prevProps.item.id === nextProps.item.id &&
          prevProps.item.name === nextProps.item.name &&
          prevProps.isSelected === nextProps.isSelected &&
+         prevProps.isDropTarget === nextProps.isDropTarget &&
+         prevProps.canDrag === nextProps.canDrag &&
          prevProps.selectionMode === nextProps.selectionMode &&
          prevProps.viewMode === nextProps.viewMode &&
          prevProps.cardWidth === nextProps.cardWidth &&
          prevProps.cardHeight === nextProps.cardHeight;
 });
 
-const ItemCard = React.memo(({ item, onShowOptions, onPress, selectionMode, isSelected, onSelect, onLongPress, viewMode, role, shouldLoad, cardWidth, cardHeight }: any) => (
-  <TouchableOpacity 
-    style={[
-      viewMode === 'grid' 
-        ? [styles.itemCardGrid, cardWidth ? { width: cardWidth, height: cardHeight, maxWidth: cardWidth, flexGrow: 0, flexShrink: 0 } : null] 
-        : styles.itemCard, 
-      isSelected && styles.selectedCard
-    ]} 
-    onPress={() => selectionMode ? onSelect(item) : onPress(item)}
-    onLongPress={() => {
-      if (!selectionMode) {
-        onLongPress(item, 'item');
-      } else {
-        onSelect(item);
-      }
+const ItemCard = React.memo(({ item, onShowOptions, onPress, selectionMode, isSelected, onSelect, onLongPress, viewMode, role, shouldLoad, cardWidth, cardHeight, canDrag, onDragStartItem, onDragEndItem, onContextMenuTarget }: any) => (
+  <WebDragDropBox
+    cardId={item.id}
+    draggable={Boolean(canDrag)}
+    onDragStart={(e: any) => onDragStartItem?.(e, item, 'item')}
+    onDragEnd={() => onDragEndItem?.()}
+    onContextMenu={(e: any) => {
+      e.preventDefault?.();
+      e.stopPropagation?.();
+      onContextMenuTarget?.(e, item, 'item');
     }}
-    delayLongPress={250}
-    activeOpacity={0.7}
+    style={viewMode === 'grid' && cardWidth ? { width: cardWidth, height: cardHeight } : { width: '100%' }}
   >
+    <TouchableOpacity 
+      style={[
+        viewMode === 'grid' 
+          ? [styles.itemCardGrid, cardWidth ? { width: cardWidth, height: cardHeight, maxWidth: cardWidth, flexGrow: 0, flexShrink: 0 } : null] 
+          : styles.itemCard, 
+        isSelected && styles.selectedCard
+      ]} 
+      onPress={() => selectionMode ? onSelect(item) : onPress(item)}
+      onLongPress={() => {
+        if (!selectionMode) {
+          onLongPress(item, 'item');
+        } else {
+          onSelect(item);
+        }
+      }}
+      delayLongPress={250}
+      activeOpacity={0.7}
+    >
     {selectionMode && (
       <View style={styles.selectionIndicator}>
         {isSelected ? (
@@ -662,7 +734,7 @@ const ItemCard = React.memo(({ item, onShowOptions, onPress, selectionMode, isSe
         )}
       </View>
     )}
-    <View style={viewMode === 'grid' ? styles.itemIconGrid : styles.itemIcon}>
+    <View pointerEvents="none" style={viewMode === 'grid' ? styles.itemIconGrid : styles.itemIcon}>
       {(item.thumbnail_url || item.image_url) ? (
         <OptimizedImage 
           url={item.thumbnail_url || item.image_url} 
@@ -678,7 +750,7 @@ const ItemCard = React.memo(({ item, onShowOptions, onPress, selectionMode, isSe
     </View>
     <View style={viewMode === 'grid' ? styles.infoGrid : styles.info}>
       <Text style={styles.itemName} numberOfLines={1}>
-        G: {item.gross_wt || 0}g | N: {item.net_wt || 0}g
+        N: {item.net_wt || 0}g | G: {item.gross_wt || 0}g
       </Text>
       {viewMode === 'list' ? (
         <View style={styles.itemMeta}>
@@ -711,13 +783,15 @@ const ItemCard = React.memo(({ item, onShowOptions, onPress, selectionMode, isSe
         </TouchableOpacity>
       </View>
     )}
-  </TouchableOpacity>
+    </TouchableOpacity>
+  </WebDragDropBox>
 ), (prevProps, nextProps) => {
   return prevProps.item.id === nextProps.item.id &&
          prevProps.item.thumbnail_url === nextProps.item.thumbnail_url &&
          prevProps.item.image_url === nextProps.item.image_url &&
          prevProps.item.quantity === nextProps.item.quantity &&
          prevProps.isSelected === nextProps.isSelected &&
+         prevProps.canDrag === nextProps.canDrag &&
          prevProps.selectionMode === nextProps.selectionMode &&
          prevProps.viewMode === nextProps.viewMode &&
          prevProps.shouldLoad === nextProps.shouldLoad &&
@@ -846,6 +920,7 @@ export default function InventoryScreen({ onEstimation, selectedFolder, onSelect
   const [autoOrganizeVisible, setAutoOrganizeVisible] = useState(false);
   const [batchCropperVisible, setBatchCropperVisible] = useState(false);
   const [optionsModalVisible, setOptionsModalVisible] = useState(false);
+  const [bgContextMenu, setBgContextMenu] = useState<{ x: number; y: number; mode: 'background' | 'folder' | 'item'; target?: any } | null>(null);
   const [activeItemForOptions, setActiveItemForOptions] = useState<{item: any, type: 'item' | 'folder'} | null>(null);
   const [selectedItem, setSelectedItem] = useState<any>(null);
   const [isDetailsVisible, setIsDetailsVisible] = useState(false);
@@ -860,7 +935,7 @@ export default function InventoryScreen({ onEstimation, selectedFolder, onSelect
   const [cameraActive, setCameraActive] = useState(false);
   const [permission, requestPermission] = useCameraPermissions();
 
-  const { role } = useRole();
+  const { role, permissions } = useRole();
   const { calculateEstimation } = useJewelryCalc();
 
   const gridItemWidth = React.useMemo(() => {
@@ -1121,22 +1196,31 @@ export default function InventoryScreen({ onEstimation, selectedFolder, onSelect
 
       if (requestId !== activeRequestId.current) return;
 
+      const isLocationFilteredAtRoot = !parentId && selectedLocation !== 'All Locations';
       const rawFolders = catRes.data || [];
-      const combinedFolders: any[] = rawFolders.map((f: any) => ({ ...f }));
-      if (!parentId) combinedFolders.unshift(EXHIBITION_FOLDER);
+      const combinedFolders: any[] = isLocationFilteredAtRoot ? [] : rawFolders.map((f: any) => ({ ...f }));
+      if (!parentId && !isLocationFilteredAtRoot) combinedFolders.unshift(EXHIBITION_FOLDER);
       setFolders(combinedFolders);
 
-      // Fetch all items (minimal columns) in normal folder for stats computation
-      let statsQuery = parentId
-        ? supabase.from('items').select('name, gross_wt, net_wt, dai_wt, wastage, labour_amt, labour_rate, other_charges, stones_in_detail, in_exhibition, exhibition_added_at, id')
-            .eq('category_id', parentId).gt('quantity', 0)
-        : supabase.from('items').select('name, gross_wt, net_wt, dai_wt, wastage, labour_amt, labour_rate, other_charges, stones_in_detail, in_exhibition, exhibition_added_at, id')
-            .is('category_id', null).gt('quantity', 0);
+      // Fetch all items (minimal columns) in normal folder (or across all folders when filtering by location at root)
+      let statsQuery = supabase
+        .from('items')
+        .select('name, gross_wt, net_wt, dai_wt, wastage, labour_amt, labour_rate, other_charges, stones_in_detail, in_exhibition, exhibition_added_at, id')
+        .gt('quantity', 0);
 
-      // Fetch first page of items (all columns) in normal folder for rendering
-      let itemsQuery = parentId
-        ? supabase.from('items').select('*').eq('category_id', parentId).gt('quantity', 0)
-        : supabase.from('items').select('*').is('category_id', null).gt('quantity', 0);
+      // Fetch first page of items (all columns)
+      let itemsQuery = supabase
+        .from('items')
+        .select('*')
+        .gt('quantity', 0);
+
+      if (parentId) {
+        statsQuery = statsQuery.eq('category_id', parentId);
+        itemsQuery = itemsQuery.eq('category_id', parentId);
+      } else if (selectedLocation === 'All Locations') {
+        statsQuery = statsQuery.is('category_id', null);
+        itemsQuery = itemsQuery.is('category_id', null);
+      }
 
       if (selectedLocation !== 'All Locations') {
         statsQuery = statsQuery.eq('location', selectedLocation);
@@ -1230,9 +1314,12 @@ export default function InventoryScreen({ onEstimation, selectedFolder, onSelect
         itemsData = res.data || [];
         error = res.error;
       } else {
-        let itemsQuery = parentId
-          ? supabase.from('items').select('*').eq('category_id', parentId).gt('quantity', 0)
-          : supabase.from('items').select('*').is('category_id', null).gt('quantity', 0);
+        let itemsQuery = supabase.from('items').select('*').gt('quantity', 0);
+        if (parentId) {
+          itemsQuery = itemsQuery.eq('category_id', parentId);
+        } else if (selectedLocation === 'All Locations') {
+          itemsQuery = itemsQuery.is('category_id', null);
+        }
 
         if (selectedLocation !== 'All Locations') {
           itemsQuery = itemsQuery.eq('location', selectedLocation);
@@ -1453,7 +1540,11 @@ export default function InventoryScreen({ onEstimation, selectedFolder, onSelect
         url.searchParams.delete('folderId');
       }
       if (window.location.search !== url.search) {
-        window.history.replaceState(window.history.state, '', url.search);
+        window.history.replaceState(
+          { type: 'folder', folderId: currentFolder?.id || null, folder: currentFolder || null, tab: 'inventory' },
+          '',
+          url.search
+        );
       }
     }
   }, [currentFolder, fetchContents]);
@@ -1503,13 +1594,13 @@ export default function InventoryScreen({ onEstimation, selectedFolder, onSelect
 
   const stats = React.useMemo(() => {
     if (!statsItems || statsItems.length === 0) return { folders: folders.length, items: 0, totalValue: 0 };
-    const totalValue = role === 'admin'
+    const totalValue = permissions.canViewValuation
       ? statsItems.reduce((acc, item) => {
           return acc + calculateEstimation(item, masterRates);
         }, 0)
       : 0;
     return { folders: folders.length, items: statsItems.length, totalValue: totalValue };
-  }, [statsItems, folders.length, masterRates, calculateEstimation, role]);
+  }, [statsItems, folders.length, masterRates, calculateEstimation, permissions.canViewValuation]);
 
   React.useEffect(() => {
     onStatsChange?.(stats);
@@ -1561,8 +1652,9 @@ export default function InventoryScreen({ onEstimation, selectedFolder, onSelect
       const url = new URL(window.location.href);
       url.searchParams.set('tab', 'inventory');
       if (currentFolder?.id) url.searchParams.set('folderId', currentFolder.id);
+      else url.searchParams.delete('folderId');
       url.searchParams.set('itemId', item.id);
-      window.history.pushState({ type: 'item', itemId: item.id, folderId: currentFolder?.id, tab: 'inventory' }, '', url.search);
+      window.history.pushState({ type: 'item', itemId: item.id, folderId: currentFolder?.id || null, tab: 'inventory' }, '', url.search);
     }
   }, [currentFolder]);
 
@@ -1570,13 +1662,15 @@ export default function InventoryScreen({ onEstimation, selectedFolder, onSelect
     setIsDetailsVisible(false);
     setSelectedItem(null);
     if (Platform.OS === 'web') {
-      if (window.history.state?.type === 'item') {
-        window.history.back();
-      } else {
-        const url = new URL(window.location.href);
-        url.searchParams.delete('itemId');
-        window.history.replaceState({ type: 'folder', folderId: currentFolder?.id, folder: currentFolder, tab: 'inventory' }, '', url.search);
-      }
+      const url = new URL(window.location.href);
+      url.searchParams.delete('itemId');
+      if (currentFolder?.id) url.searchParams.set('folderId', currentFolder.id);
+      else url.searchParams.delete('folderId');
+      window.history.replaceState(
+        { type: 'folder', folderId: currentFolder?.id || null, folder: currentFolder || null, tab: 'inventory' },
+        '',
+        url.search
+      );
     }
   }, [currentFolder]);
 
@@ -1727,16 +1821,34 @@ export default function InventoryScreen({ onEstimation, selectedFolder, onSelect
         }
         // Delete or Backspace -> Bulk Delete (when items selected and not in input)
         else if ((e.key === 'Delete' || e.key === 'Backspace') && !isInput) {
-          if (selectionMode && selectedIds.size > 0) {
+          if (selectionMode && selectedIds.size > 0 && permissions.canDeleteItems) {
             e.preventDefault();
             handleBulkDelete();
           }
         }
-        // Escape -> Cancel selection, clear search, or navigate back
+        // Escape -> Close open modals first, then cancel selection, clear search, or navigate back
         else if (e.key === 'Escape') {
-          if (showShortcutsModal) {
+          if (bgContextMenu) {
+            e.preventDefault();
+            setBgContextMenu(null);
+          } else if (showShortcutsModal) {
             e.preventDefault();
             setShowShortcutsModal(false);
+          } else if (optionsModalVisible) {
+            e.preventDefault();
+            setOptionsModalVisible(false);
+          } else if (qrModalVisible) {
+            e.preventDefault();
+            setQrModalVisible(false);
+          } else if (moveModalVisible) {
+            e.preventDefault();
+            setMoveModalVisible(false);
+          } else if (isModalVisible) {
+            e.preventDefault();
+            closeEditModal();
+          } else if (isDetailsVisible) {
+            e.preventDefault();
+            closeDetails();
           } else if (selectionMode) {
             e.preventDefault();
             cancelSelection();
@@ -1755,9 +1867,27 @@ export default function InventoryScreen({ onEstimation, selectedFolder, onSelect
             (document.activeElement as HTMLElement)?.blur?.();
           }
         }
-        // N -> Add item or folder (admin or inventory)
+        // M -> Move selected items/folders
+        else if (e.key.toLowerCase() === 'm' && !modKey && !isInput) {
+          if (selectionMode && selectedIds.size > 0 && permissions.canEditItems) {
+            e.preventDefault();
+            const moveItems = getSelectedItems().map(i => ({
+              id: i.id,
+              name: i.name,
+              type: (i.sku !== undefined || i.barcode !== undefined) ? 'item' : 'folder',
+            }));
+            setItemsToMove(moveItems as any);
+            setMoveModalVisible(true);
+          }
+        }
+        // V -> Toggle Grid / List view
+        else if (e.key.toLowerCase() === 'v' && !modKey && !isInput) {
+          e.preventDefault();
+          setViewMode(prev => (prev === 'grid' ? 'list' : 'grid'));
+        }
+        // N -> Add item or folder
         else if (e.key.toLowerCase() === 'n' && !modKey && !isInput) {
-          if (role === 'admin' || role === 'inventory') {
+          if (permissions.canAddItems) {
             e.preventDefault();
             openAddModal();
           }
@@ -1771,7 +1901,28 @@ export default function InventoryScreen({ onEstimation, selectedFolder, onSelect
       window.addEventListener('keydown', handleKeyDown);
       return () => window.removeEventListener('keydown', handleKeyDown);
     }
-  }, [selectionMode, selectedIds, search, currentFolder, selectAllOrNone, handleBulkDelete, cancelSelection, navigateBack, role, openAddModal, showShortcutsModal]);
+  }, [
+    selectionMode,
+    selectedIds,
+    search,
+    currentFolder,
+    selectAllOrNone,
+    handleBulkDelete,
+    cancelSelection,
+    navigateBack,
+    permissions,
+    openAddModal,
+    showShortcutsModal,
+    bgContextMenu,
+    optionsModalVisible,
+    qrModalVisible,
+    moveModalVisible,
+    isModalVisible,
+    isDetailsVisible,
+    closeEditModal,
+    closeDetails,
+    getSelectedItems,
+  ]);
 
   const horizontalPadding = Theme.spacing.md * 2; // 32
   const gridGap = Theme.spacing.sm; // 8
@@ -1796,6 +1947,203 @@ export default function InventoryScreen({ onEstimation, selectedFolder, onSelect
   // Uniform card height for both folders and items
   const cardHeight = cardWidth ? Math.round(cardWidth + 54) : undefined;
 
+  const [dragOverTargetId, setDragOverTargetId] = useState<string | null>(null);
+  const dragPayloadRef = React.useRef<{ items: string[]; folders: string[] } | null>(null);
+  const canDragDrop = Platform.OS === 'web' && permissions.canEditItems;
+  const [marqueeRect, setMarqueeRect] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+
+  const handleBgContextMenu = React.useCallback((e: any) => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    e.preventDefault?.();
+    const menuW = 220;
+    const menuH = 260;
+    const x = Math.min(e.clientX || 0, Math.max(8, window.innerWidth - menuW - 8));
+    const y = Math.min(e.clientY || 0, Math.max(8, window.innerHeight - menuH - 8));
+    setBgContextMenu({ x, y, mode: 'background' });
+  }, []);
+
+  const handleTargetContextMenu = React.useCallback((e: any, target: any, mode: 'folder' | 'item') => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    e.preventDefault?.();
+    e.stopPropagation?.();
+    const menuW = 220;
+    const menuH = 240;
+    const x = Math.min(e.clientX || 0, Math.max(8, window.innerWidth - menuW - 8));
+    const y = Math.min(e.clientY || 0, Math.max(8, window.innerHeight - menuH - 8));
+    setBgContextMenu({ x, y, mode, target });
+  }, []);
+
+  const handleMarqueeMouseDown = React.useCallback((e: any) => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined' || typeof document === 'undefined') return;
+    if (e.button !== 0) return;
+    const targetEl = e.target as HTMLElement | null;
+    if (targetEl?.closest?.('[data-inventory-card-id]')) return;
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const additive = Boolean(e.shiftKey || e.ctrlKey || e.metaKey);
+    const baseSelection = additive ? new Set<string>(selectedIds) : new Set<string>();
+    let active = false;
+
+    const onMouseMove = (ev: MouseEvent) => {
+      const dx = Math.abs(ev.clientX - startX);
+      const dy = Math.abs(ev.clientY - startY);
+      if (!active && dx <= 6 && dy <= 6) return;
+
+      if (!active) {
+        active = true;
+        setSelectionMode(true);
+      }
+
+      const left = Math.min(startX, ev.clientX);
+      const top = Math.min(startY, ev.clientY);
+      const right = left + dx;
+      const bottom = top + dy;
+      setMarqueeRect({ left, top, width: dx, height: dy });
+
+      const nextSet = new Set<string>(baseSelection);
+      const nodes = document.querySelectorAll('[data-inventory-card-id]');
+      nodes.forEach((node) => {
+        const cardId = node.getAttribute('data-inventory-card-id');
+        if (!cardId) return;
+        const r = node.getBoundingClientRect();
+        if (!(r.right < left || r.left > right || r.bottom < top || r.top > bottom)) {
+          nextSet.add(cardId);
+        }
+      });
+      setSelectedIds(nextSet);
+    };
+
+    const onMouseUp = () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+      setMarqueeRect(null);
+    };
+
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+  }, [selectedIds]);
+
+  const handleDragStartItem = React.useCallback((e: any, target: any, type: 'item' | 'folder') => {
+    if (!canDragDrop) return;
+    let itemIds: string[] = [];
+    let folderIds: string[] = [];
+
+    if (selectionMode && selectedIds.has(target.id)) {
+      folders.forEach((f: any) => {
+        if (selectedIds.has(f.id) && !f.isVirtual) folderIds.push(f.id);
+      });
+      items.forEach((it: any) => {
+        if (selectedIds.has(it.id)) itemIds.push(it.id);
+      });
+    } else if (type === 'folder') {
+      if (!target.isVirtual) folderIds = [target.id];
+    } else {
+      itemIds = [target.id];
+    }
+
+    if (itemIds.length === 0 && folderIds.length === 0) return;
+
+    dragPayloadRef.current = { items: itemIds, folders: folderIds };
+    if (e?.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', JSON.stringify(dragPayloadRef.current));
+    }
+  }, [canDragDrop, selectionMode, selectedIds, folders, items]);
+
+  const handleDragEndItem = React.useCallback(() => {
+    setDragOverTargetId(null);
+    dragPayloadRef.current = null;
+  }, []);
+
+  const handleDragOverTarget = React.useCallback((e: any, targetId: string) => {
+    if (!canDragDrop || !dragPayloadRef.current) return;
+    // Prevent dropping a folder onto itself
+    if (dragPayloadRef.current.folders.includes(targetId)) return;
+    e.preventDefault?.();
+    if (e?.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    setDragOverTargetId((prev) => (prev === targetId ? prev : targetId));
+  }, [canDragDrop]);
+
+  const handleDragLeaveTarget = React.useCallback((targetId: string) => {
+    setDragOverTargetId((prev) => (prev === targetId ? null : prev));
+  }, []);
+
+  const handleDropOnTarget = React.useCallback(async (e: any, targetFolder: any | null) => {
+    if (!canDragDrop) return;
+    e.preventDefault?.();
+    setDragOverTargetId(null);
+
+    let payload = dragPayloadRef.current;
+    if (!payload && e?.dataTransfer) {
+      try {
+        const raw = e.dataTransfer.getData('text/plain');
+        if (raw) payload = JSON.parse(raw);
+      } catch {}
+    }
+    dragPayloadRef.current = null;
+    if (!payload) return;
+
+    const targetId = targetFolder ? targetFolder.id : null;
+    const itemIds = (payload.items || []).filter(Boolean);
+    const folderIds = (payload.folders || []).filter((id: string) => id && id !== targetId);
+
+    if (itemIds.length === 0 && folderIds.length === 0) return;
+    // No-op if dropping onto current folder
+    if ((currentFolder?.id || null) === targetId) return;
+
+    try {
+      setLoading(true);
+      if (targetFolder?.id === 'virtual-exhibition') {
+        if (itemIds.length > 0) {
+          const { error } = await supabase
+            .from('items')
+            .update({ in_exhibition: true, exhibition_added_at: new Date().toISOString() })
+            .in('id', itemIds);
+          if (error) throw error;
+        }
+      } else {
+        if (itemIds.length > 0) {
+          const { error } = await supabase
+            .from('items')
+            .update({ category_id: targetId })
+            .in('id', itemIds);
+          if (error) throw error;
+        }
+        if (folderIds.length > 0) {
+          const { error } = await supabase
+            .from('categories')
+            .update({ parent_id: targetId })
+            .in('id', folderIds);
+          if (error) throw error;
+        }
+      }
+
+      if (selectionMode) {
+        setSelectionMode(false);
+        setSelectedIds(new Set());
+      }
+      CacheService.clearInventoryCache();
+      await fetchContents(true);
+    } catch (err: any) {
+      Alert.alert('Move Error', err?.message || 'Failed to move item(s)');
+    } finally {
+      setLoading(false);
+    }
+  }, [canDragDrop, currentFolder?.id, selectionMode, fetchContents]);
+
+  const handleDragOverFolderCard = React.useCallback((e: any, folder: any) => {
+    handleDragOverTarget(e, folder.id);
+  }, [handleDragOverTarget]);
+
+  const handleDragLeaveFolderCard = React.useCallback((folder: any) => {
+    handleDragLeaveTarget(folder.id);
+  }, [handleDragLeaveTarget]);
+
+  const handleDropOnFolderCard = React.useCallback((e: any, folder: any) => {
+    handleDropOnTarget(e, folder);
+  }, [handleDropOnTarget]);
+
   const renderItem = React.useCallback(({ item }: any) => {
     if (!item) return null;
     const isFolder = (item.sku === undefined && item.barcode === undefined);
@@ -1814,6 +2162,14 @@ export default function InventoryScreen({ onEstimation, selectedFolder, onSelect
         role={role} 
         cardWidth={cardWidth}
         cardHeight={cardHeight}
+        canDrag={canDragDrop}
+        isDropTarget={dragOverTargetId === item.id}
+        onDragStartItem={handleDragStartItem}
+        onDragEndItem={handleDragEndItem}
+        onDragOverFolder={handleDragOverFolderCard}
+        onDragLeaveFolder={handleDragLeaveFolderCard}
+        onDropOnFolder={handleDropOnFolderCard}
+        onContextMenuTarget={handleTargetContextMenu}
       />
     ) : (
       <ItemCard 
@@ -1829,6 +2185,10 @@ export default function InventoryScreen({ onEstimation, selectedFolder, onSelect
         shouldLoad={item.thumbnail_url ? true : activeIds.has(item.id)}
         cardWidth={cardWidth}
         cardHeight={cardHeight}
+        canDrag={canDragDrop}
+        onDragStartItem={handleDragStartItem}
+        onDragEndItem={handleDragEndItem}
+        onContextMenuTarget={handleTargetContextMenu}
       />
     );
   }, [
@@ -1843,7 +2203,15 @@ export default function InventoryScreen({ onEstimation, selectedFolder, onSelect
     role, 
     activeIds, 
     cardWidth, 
-    cardHeight
+    cardHeight,
+    canDragDrop,
+    dragOverTargetId,
+    handleDragStartItem,
+    handleDragEndItem,
+    handleDragOverFolderCard,
+    handleDragLeaveFolderCard,
+    handleDropOnFolderCard,
+    handleTargetContextMenu,
   ]);
 
   const combinedData = React.useMemo(() => [...folders, ...filteredItemsList], [folders, filteredItemsList]);
@@ -1865,28 +2233,48 @@ export default function InventoryScreen({ onEstimation, selectedFolder, onSelect
               <Breadcrumb>
                 <BreadcrumbList>
                   <BreadcrumbItem>
-                    <BreadcrumbLink onPress={() => {
-                      lastSelectedFolderPropRef.current = null;
-                      setHistory([]);
-                      setCurrentFolder(null);
-                      onSelectFolder?.(null);
-                    }}>
-                      All Folders
-                    </BreadcrumbLink>
+                    <WebDragDropBox
+                      onDragOver={(e: any) => handleDragOverTarget(e, '__root__')}
+                      onDragLeave={() => handleDragLeaveTarget('__root__')}
+                      onDrop={(e: any) => handleDropOnTarget(e, null)}
+                    >
+                      <View
+                        style={dragOverTargetId === '__root__' ? { borderRadius: 6, borderWidth: 1.5, borderColor: Theme.colors.status.success, backgroundColor: Theme.colors.status.success + '18', paddingHorizontal: 6, paddingVertical: 2 } : undefined}
+                      >
+                        <BreadcrumbLink onPress={() => {
+                          lastSelectedFolderPropRef.current = null;
+                          setHistory([]);
+                          setCurrentFolder(null);
+                          onSelectFolder?.(null);
+                        }}>
+                          All Folders
+                        </BreadcrumbLink>
+                      </View>
+                    </WebDragDropBox>
                   </BreadcrumbItem>
                   {history.filter(Boolean).map((hFolder, idx) => (
                     <React.Fragment key={hFolder.id || idx}>
                       <BreadcrumbSeparator />
                       <BreadcrumbItem>
-                        <BreadcrumbLink onPress={() => {
-                          const newHist = history.slice(0, idx);
-                          lastSelectedFolderPropRef.current = hFolder;
-                          setHistory(newHist);
-                          setCurrentFolder(hFolder);
-                          onSelectFolder?.(hFolder);
-                        }}>
-                          {hFolder.name}
-                        </BreadcrumbLink>
+                        <WebDragDropBox
+                          onDragOver={(e: any) => handleDragOverTarget(e, hFolder.id)}
+                          onDragLeave={() => handleDragLeaveTarget(hFolder.id)}
+                          onDrop={(e: any) => handleDropOnTarget(e, hFolder)}
+                        >
+                          <View
+                            style={dragOverTargetId === hFolder.id ? { borderRadius: 6, borderWidth: 1.5, borderColor: Theme.colors.status.success, backgroundColor: Theme.colors.status.success + '18', paddingHorizontal: 6, paddingVertical: 2 } : undefined}
+                          >
+                            <BreadcrumbLink onPress={() => {
+                              const newHist = history.slice(0, idx);
+                              lastSelectedFolderPropRef.current = hFolder;
+                              setHistory(newHist);
+                              setCurrentFolder(hFolder);
+                              onSelectFolder?.(hFolder);
+                            }}>
+                              {hFolder.name}
+                            </BreadcrumbLink>
+                          </View>
+                        </WebDragDropBox>
                       </BreadcrumbItem>
                     </React.Fragment>
                   ))}
@@ -1899,19 +2287,21 @@ export default function InventoryScreen({ onEstimation, selectedFolder, onSelect
             </View>
           )}
 
-          <View style={styles.headerTitleRow}>
-            {currentFolder && (
-              <TouchableOpacity onPress={navigateBack} style={styles.backBtn}>
-                <ArrowLeft size={20} color={Theme.colors.text.primary} />
-              </TouchableOpacity>
-            )}
-            <View>
-              <Text style={styles.title}>{currentFolder ? currentFolder.name : 'Home'}</Text>
-              <Text style={styles.subtitle}>
-                {`${folders.length} Folders • ${items.length} Items`}
-              </Text>
+          {!(Platform.OS === 'web' && containerWidth >= 768 && currentFolder) && (
+            <View style={styles.headerTitleRow}>
+              {currentFolder && (
+                <TouchableOpacity onPress={navigateBack} style={styles.backBtn}>
+                  <ArrowLeft size={20} color={Theme.colors.text.primary} />
+                </TouchableOpacity>
+              )}
+              <View>
+                <Text style={styles.title}>{currentFolder ? currentFolder.name : 'Home'}</Text>
+                <Text style={styles.subtitle}>
+                  {`${folders.length} Folders • ${items.length} Items`}
+                </Text>
+              </View>
             </View>
-          </View>
+          )}
         </View>
         <View style={styles.headerActions}>
           {currentFolder?.id === 'virtual-exhibition' && <TouchableOpacity onPress={() => setIsScanning(true)} style={[styles.refreshButton, { backgroundColor: Theme.colors.primary }]}><QrCode size={20} color={Theme.colors.text.black} /></TouchableOpacity>}
@@ -1926,14 +2316,13 @@ export default function InventoryScreen({ onEstimation, selectedFolder, onSelect
             </>
           )}
           <TouchableOpacity onPress={() => setViewMode(viewMode === 'grid' ? 'list' : 'grid')} style={styles.refreshButton}>{viewMode === 'grid' ? <List size={20} color={Theme.colors.text.primary} /> : <LayoutGrid size={20} color={Theme.colors.text.primary} />}</TouchableOpacity>
-          <TouchableOpacity onPress={toggleSelectionMode} style={[styles.refreshButton, selectionMode && styles.activeSelectionBtn]}><CheckSquare size={20} color={selectionMode ? Theme.colors.text.black : Theme.colors.text.primary} /></TouchableOpacity>
           <TouchableOpacity onPress={() => fetchContents(true)} style={styles.refreshButton}><RefreshCcw size={20} color={Theme.colors.text.primary} /></TouchableOpacity>
           {Platform.OS === 'web' && (
             <TouchableOpacity onPress={() => setShowShortcutsModal(true)} style={styles.refreshButton} accessibilityLabel="Keyboard Shortcuts">
               <Keyboard size={18} color={Theme.colors.text.secondary} />
             </TouchableOpacity>
           )}
-          {(role === 'admin' || role === 'inventory') && <TouchableOpacity style={styles.addButton} onPress={openAddModal}><Plus size={24} color={Theme.colors.text.black} /></TouchableOpacity>}
+          {permissions.canAddItems && <TouchableOpacity style={styles.addButton} onPress={openAddModal}><Plus size={24} color={Theme.colors.text.black} /></TouchableOpacity>}
         </View>
       </View>
 
@@ -1955,7 +2344,7 @@ export default function InventoryScreen({ onEstimation, selectedFolder, onSelect
             <Package size={18} color={Theme.colors.primary} />
           </View>
 
-          {role === 'admin' && (
+          {permissions.canViewValuation && (
             <View style={{ flex: 1.5, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: Theme.colors.surface, borderWidth: 1, borderColor: Theme.colors.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 }}>
               <View>
                 <Text style={{ fontSize: 10, fontWeight: '700', color: Theme.colors.text.secondary, textTransform: 'uppercase' }}>Total Value</Text>
@@ -2116,32 +2505,229 @@ export default function InventoryScreen({ onEstimation, selectedFolder, onSelect
           )}
         </ScrollView>
       ) : (
-        <FlatList 
-          key={`${viewMode}-${numColumns}-${cardWidth}`}
-          numColumns={numColumns}
-          columnWrapperStyle={viewMode === 'grid' ? [styles.columnWrapper, { justifyContent: 'flex-start' }] : undefined}
-          data={combinedData}
-          extraData={`${selectedIds.size}_${selectionMode}_${viewMode}_${cardWidth}`}
-          initialNumToRender={6}
-          maxToRenderPerBatch={20}
-          windowSize={5}
-          removeClippedSubviews={Platform.OS === 'android'}
-          renderItem={renderItem}
-          keyExtractor={(item, index) => item?.id?.toString() || `item-${index}`}
-          contentContainerStyle={styles.list}
-          ListEmptyComponent={<View style={styles.emptyContainer}><Folder size={48} color="#e2e8f0" /><Text style={styles.emptyText}>This folder is empty</Text></View>}
-          onEndReached={fetchMoreItems}
-          onEndReachedThreshold={0.4}
-          onViewableItemsChanged={onViewableItemsChanged}
-          viewabilityConfig={viewabilityConfig}
-          ListFooterComponent={
-            loadingMore ? (
-              <View style={{ paddingVertical: Theme.spacing.md, alignItems: 'center' }}>
-                <ActivityIndicator color={Theme.colors.primary} />
-              </View>
-            ) : null
-          }
-        />
+        <View
+          style={[{ flex: 1, position: 'relative' }, Platform.OS === 'web' && marqueeRect ? ({ userSelect: 'none' } as any) : null]}
+          {...(Platform.OS === 'web' ? { onMouseDown: handleMarqueeMouseDown, onContextMenu: handleBgContextMenu } : {}) as any}
+        >
+          <FlatList 
+            key={`${viewMode}-${numColumns}-${cardWidth}`}
+            numColumns={numColumns}
+            columnWrapperStyle={viewMode === 'grid' ? [styles.columnWrapper, { justifyContent: 'flex-start' }] : undefined}
+            data={combinedData}
+            extraData={`${selectedIds.size}_${selectionMode}_${viewMode}_${cardWidth}_${dragOverTargetId || ''}`}
+            initialNumToRender={6}
+            maxToRenderPerBatch={20}
+            windowSize={5}
+            removeClippedSubviews={Platform.OS === 'android'}
+            renderItem={renderItem}
+            keyExtractor={(item, index) => item?.id?.toString() || `item-${index}`}
+            contentContainerStyle={styles.list}
+            ListEmptyComponent={<View style={styles.emptyContainer}><Folder size={48} color="#e2e8f0" /><Text style={styles.emptyText}>This folder is empty</Text></View>}
+            onEndReached={fetchMoreItems}
+            onEndReachedThreshold={0.4}
+            onViewableItemsChanged={onViewableItemsChanged}
+            viewabilityConfig={viewabilityConfig}
+            ListFooterComponent={
+              loadingMore ? (
+                <View style={{ paddingVertical: Theme.spacing.md, alignItems: 'center' }}>
+                  <ActivityIndicator color={Theme.colors.primary} />
+                </View>
+              ) : null
+            }
+          />
+          {Platform.OS === 'web' && marqueeRect && React.createElement('div', {
+            style: {
+              position: 'fixed',
+              left: marqueeRect.left,
+              top: marqueeRect.top,
+              width: marqueeRect.width,
+              height: marqueeRect.height,
+              backgroundColor: 'rgba(59, 130, 246, 0.14)',
+              border: '1.5px solid #3B82F6',
+              borderRadius: 4,
+              pointerEvents: 'none',
+              zIndex: 9999,
+            },
+          })}
+          {Platform.OS === 'web' && bgContextMenu && (
+            <Modal visible={true} transparent animationType="none" onRequestClose={() => setBgContextMenu(null)}>
+              <TouchableOpacity
+                activeOpacity={1}
+                onPress={() => setBgContextMenu(null)}
+                style={{ flex: 1, backgroundColor: 'transparent' }}
+                {...({ onContextMenu: (e: any) => { e.preventDefault?.(); setBgContextMenu(null); } } as any)}
+              >
+                <View
+                  style={{
+                    position: 'absolute',
+                    left: bgContextMenu.x,
+                    top: bgContextMenu.y,
+                    width: 220,
+                    backgroundColor: Theme.colors.surface,
+                    borderWidth: 1,
+                    borderColor: Theme.colors.border,
+                    borderRadius: 12,
+                    paddingVertical: 6,
+                    shadowColor: '#000',
+                    shadowOffset: { width: 0, height: 8 },
+                    shadowOpacity: 0.25,
+                    shadowRadius: 16,
+                    elevation: 8,
+                  }}
+                >
+                  {bgContextMenu.mode !== 'background' && bgContextMenu.target ? (
+                    <>
+                      <View style={{ paddingHorizontal: 14, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: Theme.colors.border, marginBottom: 4 }}>
+                        <Text numberOfLines={1} style={{ fontSize: 11, fontWeight: '800', color: Theme.colors.text.muted, textTransform: 'uppercase' }}>
+                          {bgContextMenu.target.name}
+                        </Text>
+                      </View>
+                      {bgContextMenu.mode === 'folder' && (
+                        <TouchableOpacity
+                          style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 }}
+                          onPress={() => { const t = bgContextMenu.target; setBgContextMenu(null); navigateToFolder(t); }}
+                        >
+                          <Folder size={16} color={Theme.colors.primary} />
+                          <Text style={{ fontSize: 13, fontWeight: '600', color: Theme.colors.text.primary }}>Open Folder</Text>
+                        </TouchableOpacity>
+                      )}
+                      {bgContextMenu.mode === 'item' && (
+                        <TouchableOpacity
+                          style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 }}
+                          onPress={() => { const t = bgContextMenu.target; setBgContextMenu(null); showDetails(t); }}
+                        >
+                          <Package size={16} color={Theme.colors.primary} />
+                          <Text style={{ fontSize: 13, fontWeight: '600', color: Theme.colors.text.primary }}>View Details</Text>
+                        </TouchableOpacity>
+                      )}
+                      {bgContextMenu.mode === 'item' && currentFolder?.id === 'virtual-exhibition' && (
+                        <TouchableOpacity
+                          style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 }}
+                          onPress={() => { const t = bgContextMenu.target; setBgContextMenu(null); moveBackFromExhibition(t); }}
+                        >
+                          <ArrowLeft size={16} color={Theme.colors.primary} />
+                          <Text style={{ fontSize: 13, fontWeight: '600', color: Theme.colors.text.primary }}>Move Back to Original</Text>
+                        </TouchableOpacity>
+                      )}
+                      {permissions.canEditItems && (
+                        <TouchableOpacity
+                          style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 }}
+                          onPress={() => { const t = bgContextMenu.target; setBgContextMenu(null); openEditModal(t); }}
+                        >
+                          <Edit2 size={16} color={Theme.colors.primary} />
+                          <Text style={{ fontSize: 13, fontWeight: '600', color: Theme.colors.text.primary }}>Edit Details</Text>
+                        </TouchableOpacity>
+                      )}
+                      {permissions.canEditItems && (
+                        <TouchableOpacity
+                          style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 }}
+                          onPress={() => { const t = bgContextMenu.target; const m = bgContextMenu.mode as 'folder' | 'item'; setBgContextMenu(null); openMoveModal(t, m); }}
+                        >
+                          <Move size={16} color={Theme.colors.text.secondary} />
+                          <Text style={{ fontSize: 13, fontWeight: '600', color: Theme.colors.text.primary }}>Move to Folder</Text>
+                        </TouchableOpacity>
+                      )}
+                      {bgContextMenu.mode === 'item' && (
+                        <TouchableOpacity
+                          style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 }}
+                          onPress={() => { const t = bgContextMenu.target; setBgContextMenu(null); showQR(t); }}
+                        >
+                          <QrCode size={16} color={Theme.colors.primary} />
+                          <Text style={{ fontSize: 13, fontWeight: '600', color: Theme.colors.text.primary }}>Show QR Code</Text>
+                        </TouchableOpacity>
+                      )}
+                      {permissions.canDeleteItems && (
+                        <TouchableOpacity
+                          style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 }}
+                          onPress={() => { const t = bgContextMenu.target; const m = bgContextMenu.mode as 'folder' | 'item'; setBgContextMenu(null); handleDelete(t.id, t.name, m); }}
+                        >
+                          <Trash2 size={16} color={Theme.colors.status.error} />
+                          <Text style={{ fontSize: 13, fontWeight: '600', color: Theme.colors.status.error }}>Delete Permanently</Text>
+                        </TouchableOpacity>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {permissions.canAddItems && (
+                        <TouchableOpacity
+                          style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 }}
+                          onPress={() => { setBgContextMenu(null); openAddModal(); }}
+                        >
+                          <Plus size={16} color={Theme.colors.primary} />
+                          <Text style={{ fontSize: 13, fontWeight: '600', color: Theme.colors.text.primary }}>New Item / Folder</Text>
+                        </TouchableOpacity>
+                      )}
+                      {selectionMode && selectedIds.size > 0 && permissions.canEditItems && (
+                        <TouchableOpacity
+                          style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 }}
+                          onPress={() => {
+                            setBgContextMenu(null);
+                            const moveItems = getSelectedItems().map(i => ({
+                              id: i.id,
+                              name: i.name,
+                              type: (i.sku !== undefined || i.barcode !== undefined) ? 'item' : 'folder',
+                            }));
+                            setItemsToMove(moveItems as any);
+                            setMoveModalVisible(true);
+                          }}
+                        >
+                          <Move size={16} color={Theme.colors.primary} />
+                          <Text style={{ fontSize: 13, fontWeight: '600', color: Theme.colors.text.primary }}>Move Selected ({selectedIds.size})</Text>
+                        </TouchableOpacity>
+                      )}
+                      {selectionMode && selectedIds.size > 0 && permissions.canDeleteItems && (
+                        <TouchableOpacity
+                          style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 }}
+                          onPress={() => { setBgContextMenu(null); handleBulkDelete(); }}
+                        >
+                          <Trash2 size={16} color={Theme.colors.status.error} />
+                          <Text style={{ fontSize: 13, fontWeight: '600', color: Theme.colors.status.error }}>Delete Selected ({selectedIds.size})</Text>
+                        </TouchableOpacity>
+                      )}
+                      <TouchableOpacity
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 }}
+                        onPress={() => { setBgContextMenu(null); selectAllOrNone(); }}
+                      >
+                        <CheckSquare size={16} color={Theme.colors.text.secondary} />
+                        <Text style={{ fontSize: 13, fontWeight: '600', color: Theme.colors.text.primary }}>Select All</Text>
+                      </TouchableOpacity>
+                      {selectionMode && (
+                        <TouchableOpacity
+                          style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 }}
+                          onPress={() => { setBgContextMenu(null); cancelSelection(); }}
+                        >
+                          <X size={16} color={Theme.colors.text.secondary} />
+                          <Text style={{ fontSize: 13, fontWeight: '600', color: Theme.colors.text.primary }}>Clear Selection</Text>
+                        </TouchableOpacity>
+                      )}
+                      <TouchableOpacity
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 }}
+                        onPress={() => { setBgContextMenu(null); setViewMode(prev => (prev === 'grid' ? 'list' : 'grid')); }}
+                      >
+                        {viewMode === 'grid' ? <List size={16} color={Theme.colors.text.secondary} /> : <LayoutGrid size={16} color={Theme.colors.text.secondary} />}
+                        <Text style={{ fontSize: 13, fontWeight: '600', color: Theme.colors.text.primary }}>{viewMode === 'grid' ? 'List View' : 'Grid View'}</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 }}
+                        onPress={() => { setBgContextMenu(null); fetchContents(true); }}
+                      >
+                        <RefreshCcw size={16} color={Theme.colors.text.secondary} />
+                        <Text style={{ fontSize: 13, fontWeight: '600', color: Theme.colors.text.primary }}>Refresh</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10 }}
+                        onPress={() => { setBgContextMenu(null); setShowShortcutsModal(true); }}
+                      >
+                        <Keyboard size={16} color={Theme.colors.text.secondary} />
+                        <Text style={{ fontSize: 13, fontWeight: '600', color: Theme.colors.text.primary }}>Shortcuts (?)</Text>
+                      </TouchableOpacity>
+                    </>
+                  )}
+                </View>
+              </TouchableOpacity>
+            </Modal>
+          )}
+        </View>
       )}
 
       <Modal visible={qrModalVisible} transparent={true} animationType="fade">
@@ -2206,7 +2792,7 @@ export default function InventoryScreen({ onEstimation, selectedFolder, onSelect
                   <Text style={styles.optionText}>Show QR Code</Text>
                 </TouchableOpacity>
               )}
-              {role === 'admin' && (
+              {permissions.canDeleteItems && (
                 <TouchableOpacity style={styles.optionItem} onPress={() => { setOptionsModalVisible(false); handleDelete(activeItemForOptions?.item.id, activeItemForOptions?.item.name, activeItemForOptions?.type as any); }}>
                   <Trash2 size={20} color={Theme.colors.status.error} />
                   <Text style={[styles.optionText, styles.deleteOption]}>Delete Permanently</Text>
@@ -2274,13 +2860,15 @@ export default function InventoryScreen({ onEstimation, selectedFolder, onSelect
                 { label: 'Search inventory', keys: ['Ctrl', 'K'] },
                 { label: 'Quick search trigger', keys: ['/'] },
                 { label: 'Select all visible items', keys: ['Ctrl', 'A'] },
+                { label: 'Move selected items', keys: ['M'] },
                 { label: 'Delete selected items', keys: ['Del'] },
-                { label: 'Confirm action / dialog', keys: ['Enter'] },
-                { label: 'Cancel / Clear search / Go back', keys: ['Esc'] },
+                { label: 'Toggle Grid / List view', keys: ['V'] },
                 { label: 'Add item or folder', keys: ['N'] },
+                { label: 'Close modal / Clear / Go back', keys: ['Esc'] },
+                { label: 'Switch tabs (Dash / Inv / Scan)', keys: ['Alt', '1-5'] },
                 { label: 'Toggle Sidebar', keys: ['Ctrl', 'B'] },
                 { label: 'Show this shortcuts guide', keys: ['?'] },
-              ].map((shortcut, idx) => (
+              ].map((shortcut, idx, arr) => (
                 <View 
                   key={idx} 
                   style={{
@@ -2288,7 +2876,7 @@ export default function InventoryScreen({ onEstimation, selectedFolder, onSelect
                     alignItems: 'center',
                     justifyContent: 'space-between',
                     paddingVertical: 6,
-                    borderBottomWidth: idx < 8 ? 1 : 0,
+                    borderBottomWidth: idx < arr.length - 1 ? 1 : 0,
                     borderBottomColor: Theme.colors.border,
                   }}
                 >

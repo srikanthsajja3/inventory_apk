@@ -2,12 +2,21 @@ import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../../supabase';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
+import {
+  DEFAULT_ROLE_PERMISSIONS,
+  RolePermissionsMap,
+  fetchRolePermissions,
+  getPermissionsForRole,
+  loadCachedRolePermissions,
+  subscribeRolePermissions,
+} from '../utils/rolePermissions';
 
 export function useRole() {
   const [role, setRoleState] = useState<'admin' | 'staff' | 'cashier' | 'inventory' | null>(null);
   const [user, setUser] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [permissionsMap, setPermissionsMap] = useState<RolePermissionsMap>(DEFAULT_ROLE_PERMISSIONS);
 
   const refreshRole = useCallback(async () => {
     try {
@@ -37,6 +46,10 @@ export function useRole() {
 
   useEffect(() => {
     refreshRole();
+    const unsub = subscribeRolePermissions((nextMap) => setPermissionsMap(nextMap));
+    loadCachedRolePermissions().then((cached) => setPermissionsMap(cached));
+    fetchRolePermissions().then((live) => setPermissionsMap(live));
+    return unsub;
   }, [refreshRole]);
 
   const login = async (username: string, pass: string) => {
@@ -94,5 +107,7 @@ export function useRole() {
     setRoleState(null);
   };
 
-  return { role, user, loading, error, refreshRole, login, logout };
+  const permissions = getPermissionsForRole(role, permissionsMap);
+
+  return { role, user, loading, error, refreshRole, login, logout, permissions };
 }

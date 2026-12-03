@@ -18,6 +18,7 @@ import {
 } from 'lucide-react-native';
 import { Theme, toggleTheme } from '../theme';
 import { Badge } from './ui/badge';
+import { useRole } from '../hooks/useRole';
 
 export interface SidebarProps {
   isOpen: boolean;
@@ -44,14 +45,17 @@ export default function Sidebar({
   onOpenGoldRate,
   onOpenStoneMaster,
 }: SidebarProps) {
+  const { permissions } = useRole();
   if (!isOpen) return null;
 
   const mainNav = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    ...((role === 'admin' || role === 'inventory' || role === 'staff') 
+    ...(permissions.canViewInventory 
       ? [{ id: 'inventory', label: 'Inventory', icon: Package }] 
       : []),
-    { id: 'scan', label: 'Scan & Audit', icon: Scan },
+    ...(permissions.canViewScan && !(Platform.OS === 'web' && !isMobile)
+      ? [{ id: 'scan', label: 'Scan & Audit', icon: Scan }] 
+      : []),
     ...(role === 'admin' 
       ? [{ id: 'vendor', label: 'Vendors', icon: Users }] 
       : []),

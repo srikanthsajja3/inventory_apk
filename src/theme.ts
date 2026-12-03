@@ -35,7 +35,7 @@ export const LightColors = {
     primary: '#09090B', // Zinc-950 Deep Black
     secondary: '#71717A', // Zinc-500
     muted: '#A1A1AA', // Zinc-400
-    black: '#000000',
+    black: '#FFFFFF', // Inverse text on dark primary (#18181B) in light mode
   },
   status: {
     success: '#10B981', // Clean Emerald
